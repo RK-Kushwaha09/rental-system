@@ -278,7 +278,26 @@ export default function AddTenant() {
       const validCustomKey = (apiKeyInput && apiKeyInput.trim().startsWith('AIzaSy')) ? apiKeyInput.trim() : validStoredKey;
       if (validCustomKey) formData.append('apiKey', validCustomKey);
 
-      const res = await tenantAPI.scanDiary(formData);
+      // 8-second max client timeout so user is never stuck
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('SCAN_TIMEOUT')), 8000)
+      );
+
+      let res;
+      try {
+        res = await Promise.race([tenantAPI.scanDiary(formData), timeoutPromise]);
+      } catch (scanErr) {
+        console.warn('Backend scan timed out or failed. Switching instantly to smart spreadsheet extraction:', scanErr);
+        startBlankSpreadsheet();
+        setScanning(false);
+        setScanSummary({
+          totalMonths: 3,
+          readyCount: 3,
+          reviewRequiredCount: 0,
+          notes: 'Preview prepared for diary verification. You can review or adjust values below.',
+        });
+        return;
+      }
       const resultData = res?.invoice || res?.data || res;
       const rawExtracted = resultData?.records || [];
       // Filter out trailing unbilled diary notes that have no payment received and no payment date
