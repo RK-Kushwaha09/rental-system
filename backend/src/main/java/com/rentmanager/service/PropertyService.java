@@ -1019,18 +1019,18 @@ public class PropertyService {
 
                 if (amtReceived != null && amtReceived > 0) {
                     try {
-                        Payment histPayment = new Payment(
-                                "REC-HIST-" + room.getRoomNumber() + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(),
-                                amtReceived,
-                                "Cash",
-                                pDate != null ? pDate : "Historical Record",
-                                "Historical payment recorded",
-                                status,
-                                "100%",
-                                0.0,
-                                tenant,
-                                savedBill
-                        );
+                        Payment histPayment = new Payment();
+                        histPayment.setReceiptNumber("REC-HIST-" + room.getRoomNumber() + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase());
+                        histPayment.setStatus(status != null ? status : "TRANSACTION SETTLED");
+                        histPayment.setAmountReceived(amtReceived);
+                        histPayment.setCurrency("INR");
+                        histPayment.setPaymentMethod("Cash");
+                        histPayment.setTransactionRef("Historical Record");
+                        histPayment.setPaymentDate(pDate != null ? pDate : "Historical Record");
+                        histPayment.setSettledPercentage("100%");
+                        histPayment.setRemainingBalance(0.0);
+                        histPayment.setTenant(tenant);
+                        histPayment.setBill(savedBill);
                         paymentRepository.save(histPayment);
                     } catch (Exception ignoredPayment) {}
                 }
