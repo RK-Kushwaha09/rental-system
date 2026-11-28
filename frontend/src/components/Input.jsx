@@ -22,9 +22,10 @@ export default function Input({
   className = '',
   inputClassName = '',
   disabled = false,
+  defaultShowPassword = false,
   ...rest
 }) {
-  const [showPassword, setShowPassword] = useState(false);
+  const [showPassword, setShowPassword] = useState(defaultShowPassword);
   const isPasswordField = type === 'password';
   const effectiveType = isPasswordField ? (showPassword ? 'text' : 'password') : type;
 
@@ -79,7 +80,7 @@ export default function Input({
             aria-label={showPassword ? 'Hide password' : 'Show password'}
             tabIndex={-1}
           >
-            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+            {showPassword ? <Eye size={18} /> : <EyeOff size={18} />}
           </button>
         )}
       </div>

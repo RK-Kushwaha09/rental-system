@@ -180,7 +180,6 @@ export default function Signup() {
               autoComplete="off"
               name="signup-full-name"
               value={fullName}
-              isValid={fullName.trim().length >= 3}
               onChange={(e) => setFullName(e.target.value)}
             />
 
@@ -213,7 +212,6 @@ export default function Signup() {
               autoComplete="off"
               name="signup-email"
               value={email}
-              isValid={email.includes('@') && email.includes('.') && email.trim().length >= 5}
               onChange={(e) => setEmail(e.target.value)}
             />
 
@@ -225,7 +223,7 @@ export default function Signup() {
               autoComplete="new-password"
               name="signup-password"
               value={password}
-              isValid={password.length >= 8}
+              defaultShowPassword={false}
               onChange={(e) => setPassword(e.target.value)}
             />
 
@@ -235,7 +233,8 @@ export default function Signup() {
               type="password"
               placeholder="Confirm password"
               value={confirmPassword}
-              isValid={confirmPassword.length >= 8 && confirmPassword === password}
+              defaultShowPassword={true}
+              isValid={password.length >= 8 && confirmPassword.length >= 8 && confirmPassword === password}
               onChange={(e) => setConfirmPassword(e.target.value)}
             />
 

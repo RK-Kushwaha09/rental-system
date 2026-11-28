@@ -382,7 +382,7 @@ export default function Login() {
             autoComplete="off"
             name="login-identifier"
             value={identifier}
-            isValid={isIdentifierValid}
+            isValid={/^\d{10}$/.test(identifier.trim())}
             onChange={handleIdentifierChange}
           />
 
@@ -413,7 +413,7 @@ export default function Login() {
             autoComplete="new-password"
             name="login-password"
             value={password}
-            isValid={isPasswordValid}
+            defaultShowPassword={false}
             onChange={(e) => setPassword(e.target.value)}
           />
 
@@ -794,7 +794,7 @@ export default function Login() {
                   type="password"
                   placeholder="New password (min 6 chars)"
                   value={forgotNewPassword}
-                  isValid={forgotNewPassword.length >= 6}
+                  defaultShowPassword={false}
                   onChange={(e) => setForgotNewPassword(e.target.value)}
                 />
 
@@ -804,6 +804,7 @@ export default function Login() {
                   type="password"
                   placeholder="Confirm new password"
                   value={forgotConfirmPassword}
+                  defaultShowPassword={true}
                   isValid={forgotConfirmPassword.length >= 6 && forgotConfirmPassword === forgotNewPassword}
                   onChange={(e) => setForgotConfirmPassword(e.target.value)}
                 />
