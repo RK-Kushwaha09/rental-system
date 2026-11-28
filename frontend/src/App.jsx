@@ -21,6 +21,7 @@ import RecordPayment from './pages/RecordPayment';
 import PaymentSuccess from './pages/PaymentSuccess';
 import PropertySettings from './pages/PropertySettings';
 import { AlertTriangle } from 'lucide-react';
+import { getApiBaseUrl } from './services/api';
 
 /**
  * Global Error Boundary to prevent white screen crashes
@@ -151,6 +152,16 @@ function HardwareBackButtonHandler() {
 }
 
 export default function App() {
+  useEffect(() => {
+    // Silent pre-warm ping on launch to wake up Render cloud backend immediately (eliminates cold start wait)
+    try {
+      const baseUrl = getApiBaseUrl();
+      if (baseUrl && baseUrl.startsWith('http')) {
+        fetch(`${baseUrl}/properties`, { method: 'GET' }).catch(() => {});
+      }
+    } catch (_) {}
+  }, []);
+
   return (
     <PropertySetupProvider>
       <ErrorBoundary>

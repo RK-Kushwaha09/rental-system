@@ -30,6 +30,20 @@ export default function Signup() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [loadingTime, setLoadingTime] = useState(0);
+
+  useEffect(() => {
+    let timer = null;
+    if (loading) {
+      setLoadingTime(0);
+      timer = setInterval(() => {
+        setLoadingTime((t) => t + 1);
+      }, 1000);
+    } else {
+      setLoadingTime(0);
+    }
+    return () => clearInterval(timer);
+  }, [loading]);
 
   const handleSignup = async (e) => {
     if (e) e.preventDefault();
@@ -248,7 +262,9 @@ export default function Signup() {
               icon={<ArrowRight size={18} strokeWidth={2.4} />}
               style={{ marginTop: '4px' }}
             >
-              {loading ? 'Creating Account...' : 'Create Account'}
+              {loading
+                ? (loadingTime > 5 ? `Connecting cloud server (${loadingTime}s)...` : 'Creating Account...')
+                : 'Create Account'}
             </Button>
 
             <p
