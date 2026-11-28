@@ -77,4 +77,11 @@ public class TenantController {
         Map<String, Object> result = tenantService.vacateTenant(id);
         return ResponseEntity.ok(ApiResponse.success("Tenant vacated successfully", result));
     }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> deleteTenant(
+            @PathVariable("id") String id) {
+        Map<String, Object> result = tenantService.deleteTenant(id);
+        return ResponseEntity.ok(ApiResponse.success("Tenant deleted successfully", result));
+    }
 }

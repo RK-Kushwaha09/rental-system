@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Building2,
+  Trash2,
 } from 'lucide-react';
 import BottomNav from '../components/BottomNav';
 import { usePropertySetup } from '../context/PropertySetupContext';
@@ -28,12 +29,28 @@ export default function Tenants() {
   const { propertyName: setupPropName, owner } = usePropertySetup();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'PAYMENT DUE' | 'ADVANCE'
+  const [activeFilter, setActiveFilter] = useState('ACTIVE'); // Default strictly to ACTIVE so vacated ex-roommates don't clutter main frame!
   const [tenantsList, setTenantsList] = useState([]);
   const [vacantRooms, setVacantRooms] = useState([]);
   const [propertyData, setPropertyData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  const isVacatedTenant = (t) => {
+    return t.status === 'INACTIVE' || t.agreementStatus === 'Vacated' || !t.roomNumber || t.roomNumber === '-';
+  };
+
+  const handleDeleteTenant = async (tenantId, tenantName) => {
+    if (!window.confirm(`Are you sure you want to permanently delete ex-tenant "${tenantName}"? This cannot be undone.`)) {
+      return;
+    }
+    try {
+      await tenantAPI.deleteTenant(tenantId);
+      setTenantsList((prev) => prev.filter((t) => String(t.id) !== String(tenantId) && String(t.tenantId) !== String(tenantId)));
+    } catch (err) {
+      alert(err?.message || 'Failed to delete tenant');
+    }
+  };
 
   // Load real data from backend
   const loadData = async () => {
@@ -71,35 +88,35 @@ export default function Tenants() {
       const matchesSearch = !query || name.includes(query) || roomNum.includes(query) || mobile.includes(query);
       if (!matchesSearch) return false;
 
-      const isDue = tenant.status === 'DUE' || (tenant.currentBalance && tenant.currentBalance > 0);
-      const isAdvance = tenant.status === 'ADVANCE' || (tenant.currentBalance && tenant.currentBalance < 0);
+      const isVacated = isVacatedTenant(tenant);
+      const isDue = !isVacated && (tenant.status === 'DUE' || (tenant.currentBalance && tenant.currentBalance > 0));
+      const isAdvance = !isVacated && (tenant.status === 'ADVANCE' || (tenant.currentBalance && tenant.currentBalance < 0));
 
-      if (activeFilter === 'ALL') return true;
-      if (activeFilter === 'ACTIVE') return tenant.status !== 'INACTIVE';
+      if (activeFilter === 'ACTIVE') return !isVacated;
       if (activeFilter === 'PAYMENT DUE') return isDue;
       if (activeFilter === 'ADVANCE') return isAdvance;
+      if (activeFilter === 'VACATED') return isVacated;
+      if (activeFilter === 'ALL') return true;
       return true;
     });
   }, [tenantsList, searchQuery, activeFilter]);
 
-  const dueCount = tenantsList.filter(
-    (t) => t.status === 'DUE' || (t.currentBalance && t.currentBalance > 0)
-  ).length;
-  const advanceCount = tenantsList.filter(
-    (t) => t.status === 'ADVANCE' || (t.currentBalance && t.currentBalance < 0)
-  ).length;
-  const activeCount = tenantsList.filter((t) => t.status !== 'INACTIVE').length;
+  const activeCount = tenantsList.filter((t) => !isVacatedTenant(t)).length;
+  const dueCount = tenantsList.filter((t) => !isVacatedTenant(t) && (t.status === 'DUE' || (t.currentBalance && t.currentBalance > 0))).length;
+  const advanceCount = tenantsList.filter((t) => !isVacatedTenant(t) && (t.status === 'ADVANCE' || (t.currentBalance && t.currentBalance < 0))).length;
+  const vacatedCount = tenantsList.filter((t) => isVacatedTenant(t)).length;
 
   const displayPropertyName =
     propertyData?.propertyName || setupPropName || 'My Property';
 
-  // Calculate real ledger summary for occupied tenants
+  // Calculate real ledger summary strictly for occupied active tenants
   const ledgerSummary = useMemo(() => {
-    if (tenantsList.length === 0) {
+    const activeTenants = tenantsList.filter((t) => !isVacatedTenant(t));
+    if (activeTenants.length === 0) {
       return { totalDue: 0, totalCollected: 0, pending: 0, pct: 0 };
     }
-    const totalDue = tenantsList.reduce((acc, t) => acc + (t.monthlyRent || 0), 0);
-    const pending = tenantsList.reduce((acc, t) => acc + (t.currentBalance && t.currentBalance > 0 ? t.currentBalance : 0), 0);
+    const totalDue = activeTenants.reduce((acc, t) => acc + (t.monthlyRent || 0), 0);
+    const pending = activeTenants.reduce((acc, t) => acc + (t.currentBalance && t.currentBalance > 0 ? t.currentBalance : 0), 0);
     const totalCollected = Math.max(0, totalDue - pending);
     const pct = totalDue > 0 ? Math.round((totalCollected / totalDue) * 100) : 0;
     return { totalDue, totalCollected, pending, pct };
@@ -219,7 +236,7 @@ export default function Tenants() {
                   fontWeight: 700,
                 }}
               >
-                {tenantsList.length} Active
+                {activeCount} Active
               </span>
             </div>
 
@@ -280,13 +297,6 @@ export default function Tenants() {
           <div className="filter-tabs-row">
             <button
               type="button"
-              onClick={() => setActiveFilter('ALL')}
-              className={`filter-tab ${activeFilter === 'ALL' ? 'active' : ''}`}
-            >
-              ALL ({tenantsList.length})
-            </button>
-            <button
-              type="button"
               onClick={() => setActiveFilter('ACTIVE')}
               className={`filter-tab ${activeFilter === 'ACTIVE' ? 'active' : ''}`}
             >
@@ -305,6 +315,22 @@ export default function Tenants() {
               className={`filter-tab ${activeFilter === 'ADVANCE' ? 'active' : ''}`}
             >
               ADVANCE ({advanceCount})
+            </button>
+            {vacatedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveFilter('VACATED')}
+                className={`filter-tab ${activeFilter === 'VACATED' ? 'active' : ''}`}
+              >
+                EX-TENANTS ({vacatedCount})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setActiveFilter('ALL')}
+              className={`filter-tab ${activeFilter === 'ALL' ? 'active' : ''}`}
+            >
+              ALL ({tenantsList.length})
             </button>
           </div>
 
@@ -503,6 +529,7 @@ export default function Tenants() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   {filteredTenants.map((tenant) => {
                     const isDue = tenant.status === 'DUE' || (tenant.currentBalance && tenant.currentBalance > 0);
+                    const isVacated = isVacatedTenant(tenant);
                     const displayName = tenant.name || tenant.fullName || 'Tenant';
                     const displayRoom = tenant.roomNumber || tenant.unitNumber || '-';
                     const displayFloor = tenant.floor || 'Ground Fl';
@@ -608,15 +635,43 @@ export default function Tenants() {
                               </a>
                             </>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/rooms/${displayRoom}`)}
-                            className="tenant-btn-sm tenant-btn-light"
-                            style={{ flex: 1 }}
-                          >
-                            <DoorClosed size={14} />
-                            <span>Room</span>
-                          </button>
+                          {!isVacated && displayRoom !== '-' && (
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/rooms/${displayRoom}`)}
+                              className="tenant-btn-sm tenant-btn-light"
+                              style={{ flex: 1 }}
+                            >
+                              <DoorClosed size={14} />
+                              <span>Room</span>
+                            </button>
+                          )}
+                          {isVacated && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTenant(tenant.id || tenant.tenantId, displayName)}
+                              className="tenant-btn-sm"
+                              style={{
+                                flex: 1,
+                                backgroundColor: '#FEE2E2',
+                                color: '#DC2626',
+                                border: '1px solid #FECACA',
+                                borderRadius: '8px',
+                                padding: '6px 10px',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '4px',
+                                cursor: 'pointer',
+                              }}
+                              title="Delete Ex-Tenant Record"
+                            >
+                              <Trash2 size={13} color="#DC2626" />
+                              <span>Delete</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     );

@@ -713,4 +713,50 @@ public class TenantService {
         res.put("message", "Tenant marked as vacated successfully");
         return res;
     }
+
+    /**
+     * Permanently deletes a tenant and frees up associated room/records.
+     */
+    @Transactional
+    public Map<String, Object> deleteTenant(String tenantIdStr) {
+        User owner = getCurrentAuthenticatedUser();
+        Property property = propertyRepository.findFirstByUserOrderByIdDesc(owner)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No property found for owner"));
+
+        Long tId;
+        try {
+            tId = Long.parseLong(tenantIdStr);
+        } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid tenant id: " + tenantIdStr);
+        }
+
+        Tenant tenant = tenantRepository.findByIdAndProperty(tId, property)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tenant not found: " + tenantIdStr));
+
+        Room room = tenant.getRoom();
+        if (room != null) {
+            room.setTenant(null);
+            room.setStatus("VACANT");
+            roomRepository.save(room);
+        }
+
+        // Dissociate tenant from payments and bills before deleting
+        List<Payment> payments = paymentRepository.findByTenantId(tId);
+        for (Payment p : payments) {
+            p.setTenant(null);
+            paymentRepository.save(p);
+        }
+        List<Bill> bills = billRepository.findByTenantId(tId);
+        for (Bill b : bills) {
+            b.setTenant(null);
+            billRepository.save(b);
+        }
+
+        tenantRepository.delete(tenant);
+
+        Map<String, Object> res = new HashMap<>();
+        res.put("status", "SUCCESS");
+        res.put("message", "Tenant deleted permanently");
+        return res;
+    }
 }

@@ -331,6 +331,18 @@ export const tenantAPI = {
       method: 'POST',
     });
   },
+
+  async delete(tenantId) {
+    return await request(`/tenants/${tenantId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async deleteTenant(tenantId) {
+    return await request(`/tenants/${tenantId}`, {
+      method: 'DELETE',
+    });
+  },
 };
 
 /**
