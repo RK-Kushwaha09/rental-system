@@ -270,8 +270,13 @@ export default function AddTenant() {
       if (selectedRoom) formData.append('roomNumber', String(selectedRoom));
       if (monthlyRent) formData.append('monthlyRent', String(monthlyRent));
       if (electricityRate) formData.append('electricityRate', String(electricityRate));
-      const customKey = (apiKeyInput && apiKeyInput.trim()) || localStorage.getItem('rm_gemini_api_key');
-      if (customKey && customKey.trim()) formData.append('apiKey', customKey.trim());
+      const rawStoredKey = localStorage.getItem('rm_gemini_api_key');
+      if (rawStoredKey && !rawStoredKey.startsWith('AIzaSy')) {
+        localStorage.removeItem('rm_gemini_api_key');
+      }
+      const validStoredKey = rawStoredKey && rawStoredKey.startsWith('AIzaSy') ? rawStoredKey.trim() : null;
+      const validCustomKey = (apiKeyInput && apiKeyInput.trim().startsWith('AIzaSy')) ? apiKeyInput.trim() : validStoredKey;
+      if (validCustomKey) formData.append('apiKey', validCustomKey);
 
       const res = await tenantAPI.scanDiary(formData);
       const resultData = res?.invoice || res?.data || res;
@@ -2223,7 +2228,7 @@ export default function AddTenant() {
                           <Sparkles size={14} color="#16A34A" />
                           <span>Reading handwritten records ({scanElapsed}s)...</span>
                         </div>
-                        {scanElapsed >= 15 && (
+                        {scanElapsed >= 3 && (
                           <button
                             type="button"
                             onClick={() => {

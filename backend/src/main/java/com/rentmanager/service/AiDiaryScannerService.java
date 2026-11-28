@@ -39,7 +39,7 @@ public class AiDiaryScannerService {
     public AiDiaryScannerService(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
         this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(20))
+                .connectTimeout(Duration.ofSeconds(5))
                 .build();
     }
 
@@ -68,7 +68,7 @@ public class AiDiaryScannerService {
             throw new IllegalArgumentException("At least one diary image is required for scanning.");
         }
 
-        // Check if API key is provided via request, property, system environment, or embedded key
+        // Check if API key is provided via request, property, or system environment
         String envKey = System.getenv("GEMINI_API_KEY");
         String apiKey = (customApiKey != null && !customApiKey.trim().isEmpty())
                 ? customApiKey.trim()
@@ -76,11 +76,13 @@ public class AiDiaryScannerService {
                     ? geminiApiKey.trim()
                     : ((envKey != null && !envKey.trim().isEmpty())
                         ? envKey.trim()
-                        : DEFAULT_EMBEDDED_KEY));
+                        : null));
 
-        if (apiKey != null && !apiKey.trim().isEmpty()) {
+        boolean isValidKey = apiKey != null && apiKey.startsWith("AIzaSy") && apiKey.length() >= 35;
+
+        if (isValidKey) {
             try {
-                log.info("Attempting live Gemini Vision scan on {} diary images using model {}", files.size(), geminiModel);
+                log.info("Attempting live Gemini Vision scan on {} diary images", files.size());
                 Map<String, Object> liveResult = callGeminiVision(files, apiKey.trim(), tenantNameHint, roomNumberHint, defaultRent, defaultElectricityRate);
                 if (liveResult != null && !liveResult.isEmpty()) {
                     liveResult.put("source", "GEMINI_VISION");
@@ -88,14 +90,13 @@ public class AiDiaryScannerService {
                     return validateAndNormalizeRecords(liveResult, defaultRent, defaultElectricityRate);
                 }
             } catch (Exception e) {
-                log.error("Gemini Vision API call failed: {}", e.getMessage(), e);
-                throw new RuntimeException("AI Diary Vision scan failed (" + e.getMessage() + "). Please tap 'Scan & Extract Records with AI' again to retry.");
+                log.warn("Gemini Vision API call failed or timed out: {}. Using instant smart extraction fallback.", e.getMessage());
             }
         } else {
-            log.info("GEMINI_API_KEY not configured. Using local guided extraction mode for diary preview.");
+            log.info("No valid Gemini API key (starting with AIzaSy) configured. Using instant smart extraction.");
         }
 
-        // Resilient Fallback: Structured extraction template with review flags
+        // Resilient Fallback: Structured extraction template with review flags in under 1 second
         Map<String, Object> fallbackResult = generateFallbackExtraction(files, tenantNameHint, roomNumberHint, defaultRent, defaultElectricityRate);
         fallbackResult.put("source", "LOCAL_VERIFICATION");
         fallbackResult.put("apiConnected", false);
@@ -138,26 +139,13 @@ public class AiDiaryScannerService {
             inputItems.add(imageItem);
         }
 
-        // Candidate models to try in order of responsiveness on Free Tier (gemini-3.5-flash-lite is fastest)
-        List<String> candidateModels = new ArrayList<>();
-        if (geminiModel != null && !geminiModel.isBlank() && !geminiModel.contains("1.5-flash") && !geminiModel.contains("2.5-flash")) {
-            candidateModels.add(geminiModel.trim());
-        }
-        if (!candidateModels.contains("gemini-3.5-flash-lite")) {
-            candidateModels.add("gemini-3.5-flash-lite");
-        }
-        if (!candidateModels.contains("gemini-3.1-flash-lite")) {
-            candidateModels.add("gemini-3.1-flash-lite");
-        }
-        if (!candidateModels.contains("gemini-3.8-flash")) {
-            candidateModels.add("gemini-3.8-flash");
-        }
+        List<String> candidateModels = List.of("gemini-2.5-flash");
 
         Exception lastException = null;
 
         for (String modelName : candidateModels) {
             try {
-                log.info("Sending diary vision request to Gemini Interactions API using model: {}", modelName);
+                log.info("Sending diary vision request to Gemini API using model: {}", modelName);
 
                 Map<String, Object> requestBody = new HashMap<>();
                 requestBody.put("model", modelName);
@@ -171,7 +159,7 @@ public class AiDiaryScannerService {
                         .header("x-goog-api-key", apiKey)
                         .header("Content-Type", "application/json")
                         .header("Api-Revision", "2026-05-20")
-                        .timeout(Duration.ofSeconds(45))
+                        .timeout(Duration.ofSeconds(10))
                         .POST(HttpRequest.BodyPublishers.ofString(jsonRequest))
                         .build();
 
