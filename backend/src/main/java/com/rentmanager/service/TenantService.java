@@ -6,6 +6,7 @@ import com.rentmanager.model.Room;
 import com.rentmanager.model.Tenant;
 import com.rentmanager.model.User;
 import com.rentmanager.model.Bill;
+import com.rentmanager.model.Payment;
 import com.rentmanager.model.SubMeter;
 import com.rentmanager.repository.BillRepository;
 import com.rentmanager.repository.PaymentRepository;
