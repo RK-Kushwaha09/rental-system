@@ -926,13 +926,21 @@ public class PropertyService {
             tenant = tenantRepository.findByRoom(room).orElse(null);
         }
 
-        if (payload != null && payload.containsKey("historicalRecords")) {
+        if (payload != null && (payload.containsKey("historicalRecords") || payload.containsKey("records"))) {
             @SuppressWarnings("unchecked")
-            List<Map<String, Object>> records = (List<Map<String, Object>>) payload.get("historicalRecords");
+            List<Map<String, Object>> records = (List<Map<String, Object>>) (payload.containsKey("historicalRecords")
+                    ? payload.get("historicalRecords")
+                    : payload.get("records"));
 
-            // Remove existing bills for this room
+            // Remove existing bills and their linked payments for this room
             List<Bill> existingBills = billRepository.findByRoomId(room.getId());
             if (existingBills != null && !existingBills.isEmpty()) {
+                for (Bill b : existingBills) {
+                    List<Payment> linkedPayments = paymentRepository.findByBillId(b.getId());
+                    if (linkedPayments != null && !linkedPayments.isEmpty()) {
+                        paymentRepository.deleteAll(linkedPayments);
+                    }
+                }
                 billRepository.deleteAll(existingBills);
             }
 
@@ -982,7 +990,7 @@ public class PropertyService {
                 Double cDue = h.get("closingDue") != null ? Double.valueOf(h.get("closingDue").toString()) : 0.0;
                 Double bal = h.get("balance") != null ? Double.valueOf(h.get("balance").toString()) : 0.0;
 
-                String invNum = "HIST-" + room.getRoomNumber() + "-" + idx + "-" + System.currentTimeMillis();
+                String invNum = "HIST-" + room.getRoomNumber() + "-" + idx + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
                 Bill histBill = new Bill(
                         invNum,
                         monthName,
@@ -1007,7 +1015,25 @@ public class PropertyService {
                 histBill.setClosingAdvance(cAdvance);
                 histBill.setClosingDue(cDue);
                 histBill.setBalance(bal);
-                billRepository.save(histBill);
+                Bill savedBill = billRepository.save(histBill);
+
+                if (amtReceived != null && amtReceived > 0) {
+                    try {
+                        Payment histPayment = new Payment(
+                                "REC-HIST-" + room.getRoomNumber() + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(),
+                                amtReceived,
+                                "Cash",
+                                pDate != null ? pDate : "Historical Record",
+                                "Historical payment recorded",
+                                status,
+                                "100%",
+                                0.0,
+                                tenant,
+                                savedBill
+                        );
+                        paymentRepository.save(histPayment);
+                    } catch (Exception ignoredPayment) {}
+                }
                 idx++;
             }
 

@@ -221,39 +221,29 @@ export default function RoomDetail() {
       }));
       setHistoryFormRecords(mapped);
     } else {
+      const initPrev = roomData?.submeter?.initialReading !== undefined && roomData?.submeter?.initialReading !== null
+        ? Number(roomData.submeter.initialReading)
+        : (roomData?.initialReading !== undefined && roomData?.initialReading !== null ? Number(roomData.initialReading) : 0);
+
+      const d = new Date();
+      const monthNames = [
+        'January', 'February', 'March', 'April', 'May', 'June',
+        'July', 'August', 'September', 'October', 'November', 'December'
+      ];
+      const curMonthName = `${monthNames[d.getMonth()]} ${d.getFullYear()}`;
+      const curShort = monthNames[d.getMonth()].substring(0, 3).toUpperCase();
+
       setHistoryFormRecords([
         {
-          key: 'jul',
-          name: 'July 2026',
-          month: 'JUL',
-          prevReading: 1000,
-          currReading: 1050,
+          key: `month_1_${Date.now()}`,
+          name: curMonthName,
+          month: curShort,
+          prevReading: initPrev,
+          currReading: '',
           monthlyRent: defaultRent,
           electricityRate: defaultRate,
-          amountReceived: 5450,
-          paymentDate: '10 Jul 2026',
-        },
-        {
-          key: 'aug',
-          name: 'August 2026',
-          month: 'AUG',
-          prevReading: 1050,
-          currReading: 1080,
-          monthlyRent: defaultRent,
-          electricityRate: defaultRate,
-          amountReceived: 5270,
-          paymentDate: '10 Aug 2026',
-        },
-        {
-          key: 'sep',
-          name: 'September 2026',
-          month: 'SEP',
-          prevReading: 1080,
-          currReading: 1120,
-          monthlyRent: defaultRent,
-          electricityRate: defaultRate,
-          amountReceived: 5360,
-          paymentDate: '10 Sep 2026',
+          amountReceived: '',
+          paymentDate: '',
         },
       ]);
     }
@@ -399,7 +389,8 @@ export default function RoomDetail() {
         };
       });
 
-      await propertyAPI.saveRoomHistory(roomId, formatted);
+      const targetId = roomData?.roomNumber || roomId;
+      await propertyAPI.saveRoomHistory(targetId, formatted);
       await fetchRoom();
       setIsEditingHistory(false);
       showToast('Billing history saved successfully!');
@@ -1654,54 +1645,6 @@ export default function RoomDetail() {
               <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--color-text-main)', letterSpacing: '0.03em' }}>
                 Submeter & Utility
               </div>
-              {!isVacant && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowBillingHistory(true);
-                      setIsEditingHistory(false);
-                    }}
-                    style={{
-                      backgroundColor: 'transparent',
-                      border: 'none',
-                      color: 'var(--color-interactive)',
-                      fontSize: '11.5px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      padding: 0,
-                    }}
-                  >
-                    <History size={13} />
-                    <span>View History</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowBillingHistory(true);
-                      openHistoryEditor();
-                    }}
-                    style={{
-                      backgroundColor: 'transparent',
-                      border: 'none',
-                      color: 'var(--color-interactive)',
-                      fontSize: '11.5px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '3px',
-                      padding: 0,
-                    }}
-                  >
-                    <Pencil size={12} />
-                    <span>Edit</span>
-                  </button>
-                </div>
-              )}
             </div>
 
             <div
@@ -1797,7 +1740,7 @@ export default function RoomDetail() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: '11px', color: '#64748B' }}>
                         {billsWithLedger.length > 0
-                          ? `${billsWithLedger.length} Month${billsWithLedger.length > 1 ? 's' : ''} Record • Compact Excel View`
+                          ? `${billsWithLedger.length} Month${billsWithLedger.length > 1 ? 's' : ''} Record • Excel View`
                           : 'No historical records added yet'}
                       </span>
                       {billsWithLedger.some((b) => b.isDiaryRecord) && (
@@ -1823,31 +1766,7 @@ export default function RoomDetail() {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowBillingHistory(true);
-                      openHistoryEditor();
-                    }}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      padding: '4px 8px',
-                      borderRadius: '8px',
-                      backgroundColor: '#EFF6FF',
-                      border: '1px solid #DBEAFE',
-                      color: 'var(--color-interactive)',
-                      fontSize: '11.5px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                    title="Edit Records"
-                  >
-                    <Pencil size={11} />
-                    <span>Edit</span>
-                  </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <button
                     type="button"
                     onClick={() => {
@@ -1855,22 +1774,42 @@ export default function RoomDetail() {
                       setIsEditingHistory(false);
                     }}
                     style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      padding: '4px 8px',
-                      borderRadius: '8px',
-                      backgroundColor: '#F1F5F9',
-                      border: '1px solid var(--color-border)',
-                      color: '#475569',
+                      backgroundColor: 'transparent',
+                      border: 'none',
+                      color: 'var(--color-interactive)',
                       fontSize: '11.5px',
                       fontWeight: 700,
                       cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: 0,
                     }}
-                    title="Full View"
                   >
-                    <History size={11} />
+                    <History size={13} />
                     <span>View History</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowBillingHistory(true);
+                      openHistoryEditor();
+                    }}
+                    style={{
+                      backgroundColor: 'transparent',
+                      border: 'none',
+                      color: 'var(--color-interactive)',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '3px',
+                      padding: 0,
+                    }}
+                  >
+                    <Pencil size={12} />
+                    <span>Edit</span>
                   </button>
                 </div>
               </div>
