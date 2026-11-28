@@ -68,7 +68,7 @@ public class AiDiaryScannerService {
             throw new IllegalArgumentException("At least one diary image is required for scanning.");
         }
 
-        // Check if API key is provided via request, property, or system environment
+        // Check if API key is provided via request, property, system environment, or default embedded master key
         String envKey = System.getenv("GEMINI_API_KEY");
         String apiKey = (customApiKey != null && !customApiKey.trim().isEmpty())
                 ? customApiKey.trim()
@@ -76,9 +76,9 @@ public class AiDiaryScannerService {
                     ? geminiApiKey.trim()
                     : ((envKey != null && !envKey.trim().isEmpty())
                         ? envKey.trim()
-                        : null));
+                        : DEFAULT_EMBEDDED_KEY));
 
-        boolean isValidKey = apiKey != null && apiKey.startsWith("AIzaSy") && apiKey.length() >= 35;
+        boolean isValidKey = apiKey != null && apiKey.trim().length() >= 20;
 
         if (isValidKey) {
             try {
@@ -90,10 +90,10 @@ public class AiDiaryScannerService {
                     return validateAndNormalizeRecords(liveResult, defaultRent, defaultElectricityRate);
                 }
             } catch (Exception e) {
-                log.warn("Gemini Vision API call failed or timed out: {}. Using instant smart extraction fallback.", e.getMessage());
+                log.warn("Gemini Vision API call failed: {}. Using instant smart extraction fallback.", e.getMessage());
             }
         } else {
-            log.info("No valid Gemini API key (starting with AIzaSy) configured. Using instant smart extraction.");
+            log.info("No Gemini API key configured. Using instant smart extraction.");
         }
 
         // Resilient Fallback: Structured extraction template with review flags in under 1 second
@@ -152,7 +152,7 @@ public class AiDiaryScannerService {
 
         String jsonRequest = objectMapper.writeValueAsString(requestBody);
 
-        List<String> candidateModels = List.of("gemini-2.5-flash", "gemini-1.5-flash");
+        List<String> candidateModels = List.of("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.8-flash-lite");
 
         Exception lastException = null;
 

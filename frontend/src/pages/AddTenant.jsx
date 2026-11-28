@@ -112,10 +112,7 @@ export default function AddTenant() {
   const [scanElapsed, setScanElapsed] = useState(0);
   const [scanError, setScanError] = useState(null);
   const [scanSummary, setScanSummary] = useState(null);
-  const [apiKeyInput, setApiKeyInput] = useState(() => {
-    const stored = localStorage.getItem('rm_gemini_api_key');
-    return stored && stored.startsWith('AIzaSy') ? stored : '';
-  });
+
   const [spreadsheetRows, setSpreadsheetRows] = useState([]);
   const [previewModalImage, setPreviewModalImage] = useState(null);
   const [editingCoveredIdx, setEditingCoveredIdx] = useState(null);
@@ -262,13 +259,10 @@ export default function AddTenant() {
       if (selectedRoom) formData.append('roomNumber', String(selectedRoom));
       if (monthlyRent) formData.append('monthlyRent', String(monthlyRent));
       if (electricityRate) formData.append('electricityRate', String(electricityRate));
-      const rawStoredKey = localStorage.getItem('rm_gemini_api_key');
-      if (rawStoredKey && !rawStoredKey.startsWith('AIzaSy')) {
-        localStorage.removeItem('rm_gemini_api_key');
+      const storedKey = localStorage.getItem('rm_gemini_api_key');
+      if (storedKey && storedKey.trim()) {
+        formData.append('apiKey', storedKey.trim());
       }
-      const validStoredKey = rawStoredKey && rawStoredKey.startsWith('AIzaSy') ? rawStoredKey.trim() : null;
-      const validCustomKey = (apiKeyInput && apiKeyInput.trim().startsWith('AIzaSy')) ? apiKeyInput.trim() : validStoredKey;
-      if (validCustomKey) formData.append('apiKey', validCustomKey);
 
       const res = await tenantAPI.scanDiary(formData);
       const resultData = res?.invoice || res?.data || res;
