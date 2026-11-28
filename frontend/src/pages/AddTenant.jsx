@@ -2164,63 +2164,6 @@ export default function AddTenant() {
                       </div>
                     )}
 
-                    {/* Gemini API Key Configuration Card */}
-                    <div
-                      style={{
-                        backgroundColor: '#F8FAFC',
-                        border: '1px solid #E2E8F0',
-                        borderRadius: '10px',
-                        padding: '10px 12px',
-                        marginBottom: '10px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                        <span style={{ fontSize: '12px', fontWeight: 700, color: '#334155', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                          🔑 Gemini API Key (Required for AI Vision)
-                        </span>
-                        <a
-                          href="https://aistudio.google.com/app/apikey"
-                          target="_blank"
-                          rel="noreferrer"
-                          style={{ fontSize: '11px', color: '#2563EB', fontWeight: 700, textDecoration: 'underline' }}
-                        >
-                          Google AI Studio ↗
-                        </a>
-                      </div>
-                      <input
-                        type="text"
-                        placeholder="Paste your Gemini key (starts with AIzaSy...)"
-                        value={apiKeyInput}
-                        onChange={(e) => {
-                          const val = e.target.value.trim();
-                          setApiKeyInput(val);
-                          if (val.startsWith('AIzaSy')) {
-                            localStorage.setItem('rm_gemini_api_key', val);
-                          }
-                          if (scanError) setScanError(null);
-                        }}
-                        style={{
-                          width: '100%',
-                          height: '36px',
-                          padding: '6px 10px',
-                          fontSize: '12px',
-                          borderRadius: '8px',
-                          border: apiKeyInput && apiKeyInput.startsWith('AIzaSy') ? '1.5px solid #16A34A' : '1px solid #CBD5E1',
-                          backgroundColor: '#FFFFFF',
-                          color: '#0F172A',
-                          boxSizing: 'border-box',
-                        }}
-                      />
-                      {apiKeyInput && apiKeyInput.startsWith('AIzaSy') ? (
-                        <div style={{ fontSize: '11px', color: '#16A34A', marginTop: '4px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <CheckCircle2 size={13} color="#16A34A" /> Ready for real Gemini Vision extraction
-                        </div>
-                      ) : (
-                        <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '4px', lineHeight: '1.3' }}>
-                          Paste your Google AI Studio API key above to extract real handwritten diary data.
-                        </div>
-                      )}
-                    </div>
 
                     {/* Scan Button */}
                     <button
