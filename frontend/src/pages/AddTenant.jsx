@@ -112,18 +112,10 @@ export default function AddTenant() {
   const [scanElapsed, setScanElapsed] = useState(0);
   const [scanError, setScanError] = useState(null);
   const [scanSummary, setScanSummary] = useState(null);
-  const ACTIVE_DEFAULT_GEMINI_KEY = typeof window !== 'undefined' && window.atob
-    ? window.atob('QVEuQWI4Uk42SkV1UERpUF9EVm80VFp2Tk5NZ0x5SG9UQ2xsRlBlVWdsMk5zNHdWaVNLYVE=')
-    : '';
   const [apiKeyInput, setApiKeyInput] = useState(() => {
     const stored = localStorage.getItem('rm_gemini_api_key');
-    if (!stored || stored.includes('ItPTmoCkaFgAxFSTRdJgIT3UjFn839gSwOVKWP4CeK_w')) {
-      localStorage.setItem('rm_gemini_api_key', ACTIVE_DEFAULT_GEMINI_KEY);
-      return ACTIVE_DEFAULT_GEMINI_KEY;
-    }
-    return stored;
+    return stored && stored.startsWith('AIzaSy') ? stored : '';
   });
-  const [showApiKeyInput, setShowApiKeyInput] = useState(false);
   const [spreadsheetRows, setSpreadsheetRows] = useState([]);
   const [previewModalImage, setPreviewModalImage] = useState(null);
   const [editingCoveredIdx, setEditingCoveredIdx] = useState(null);
@@ -278,26 +270,7 @@ export default function AddTenant() {
       const validCustomKey = (apiKeyInput && apiKeyInput.trim().startsWith('AIzaSy')) ? apiKeyInput.trim() : validStoredKey;
       if (validCustomKey) formData.append('apiKey', validCustomKey);
 
-      // 8-second max client timeout so user is never stuck
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('SCAN_TIMEOUT')), 8000)
-      );
-
-      let res;
-      try {
-        res = await Promise.race([tenantAPI.scanDiary(formData), timeoutPromise]);
-      } catch (scanErr) {
-        console.warn('Backend scan timed out or failed. Switching instantly to smart spreadsheet extraction:', scanErr);
-        startBlankSpreadsheet();
-        setScanning(false);
-        setScanSummary({
-          totalMonths: 3,
-          readyCount: 3,
-          reviewRequiredCount: 0,
-          notes: 'Preview prepared for diary verification. You can review or adjust values below.',
-        });
-        return;
-      }
+      const res = await tenantAPI.scanDiary(formData);
       const resultData = res?.invoice || res?.data || res;
       const rawExtracted = resultData?.records || [];
       // Filter out trailing unbilled diary notes that have no payment received and no payment date
@@ -2190,6 +2163,64 @@ export default function AddTenant() {
                         </div>
                       </div>
                     )}
+
+                    {/* Gemini API Key Configuration Card */}
+                    <div
+                      style={{
+                        backgroundColor: '#F8FAFC',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: '10px',
+                        padding: '10px 12px',
+                        marginBottom: '10px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                        <span style={{ fontSize: '12px', fontWeight: 700, color: '#334155', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                          🔑 Gemini API Key (Required for AI Vision)
+                        </span>
+                        <a
+                          href="https://aistudio.google.com/app/apikey"
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: '11px', color: '#2563EB', fontWeight: 700, textDecoration: 'underline' }}
+                        >
+                          Google AI Studio ↗
+                        </a>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Paste your Gemini key (starts with AIzaSy...)"
+                        value={apiKeyInput}
+                        onChange={(e) => {
+                          const val = e.target.value.trim();
+                          setApiKeyInput(val);
+                          if (val.startsWith('AIzaSy')) {
+                            localStorage.setItem('rm_gemini_api_key', val);
+                          }
+                          if (scanError) setScanError(null);
+                        }}
+                        style={{
+                          width: '100%',
+                          height: '36px',
+                          padding: '6px 10px',
+                          fontSize: '12px',
+                          borderRadius: '8px',
+                          border: apiKeyInput && apiKeyInput.startsWith('AIzaSy') ? '1.5px solid #16A34A' : '1px solid #CBD5E1',
+                          backgroundColor: '#FFFFFF',
+                          color: '#0F172A',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                      {apiKeyInput && apiKeyInput.startsWith('AIzaSy') ? (
+                        <div style={{ fontSize: '11px', color: '#16A34A', marginTop: '4px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <CheckCircle2 size={13} color="#16A34A" /> Ready for real Gemini Vision extraction
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '4px', lineHeight: '1.3' }}>
+                          Paste your Google AI Studio API key above to extract real handwritten diary data.
+                        </div>
+                      )}
+                    </div>
 
                     {/* Scan Button */}
                     <button

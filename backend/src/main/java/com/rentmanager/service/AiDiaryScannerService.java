@@ -116,13 +116,12 @@ public class AiDiaryScannerService {
 
         String prompt = buildPrompt(tenantNameHint, roomNumberHint, defaultRent, defaultElectricityRate);
 
-        List<Map<String, Object>> inputItems = new ArrayList<>();
-        Map<String, Object> textItem = new HashMap<>();
-        textItem.put("type", "text");
-        textItem.put("text", prompt);
-        inputItems.add(textItem);
+        List<Map<String, Object>> partsList = new ArrayList<>();
+        Map<String, Object> textPart = new HashMap<>();
+        textPart.put("text", prompt);
+        partsList.add(textPart);
 
-        // Add each image as an inline image input item
+        // Add each image as an inline image part
         for (MultipartFile file : files) {
             if (file.isEmpty()) continue;
             String contentType = file.getContentType();
@@ -132,34 +131,41 @@ public class AiDiaryScannerService {
             byte[] bytes = file.getBytes();
             String base64Data = Base64.getEncoder().encodeToString(bytes);
 
-            Map<String, Object> imageItem = new HashMap<>();
-            imageItem.put("type", "image");
-            imageItem.put("data", base64Data);
-            imageItem.put("mime_type", contentType);
-            inputItems.add(imageItem);
+            Map<String, Object> inlineData = new HashMap<>();
+            inlineData.put("mimeType", contentType);
+            inlineData.put("data", base64Data);
+
+            Map<String, Object> imagePart = new HashMap<>();
+            imagePart.put("inlineData", inlineData);
+            partsList.add(imagePart);
         }
 
-        List<String> candidateModels = List.of("gemini-2.5-flash");
+        Map<String, Object> contentMap = new HashMap<>();
+        contentMap.put("parts", partsList);
+
+        Map<String, Object> genConfig = new HashMap<>();
+        genConfig.put("responseMimeType", "application/json");
+
+        Map<String, Object> requestBody = new HashMap<>();
+        requestBody.put("contents", List.of(contentMap));
+        requestBody.put("generationConfig", genConfig);
+
+        String jsonRequest = objectMapper.writeValueAsString(requestBody);
+
+        List<String> candidateModels = List.of("gemini-2.5-flash", "gemini-1.5-flash");
 
         Exception lastException = null;
 
         for (String modelName : candidateModels) {
             try {
-                log.info("Sending diary vision request to Gemini API using model: {}", modelName);
+                log.info("Sending diary vision request to Gemini generateContent API using model: {}", modelName);
 
-                Map<String, Object> requestBody = new HashMap<>();
-                requestBody.put("model", modelName);
-                requestBody.put("input", inputItems);
-
-                String jsonRequest = objectMapper.writeValueAsString(requestBody);
-                String url = "https://generativelanguage.googleapis.com/v1beta/interactions";
+                String url = "https://generativelanguage.googleapis.com/v1beta/models/" + modelName + ":generateContent?key=" + apiKey;
 
                 HttpRequest request = HttpRequest.newBuilder()
                         .uri(URI.create(url))
-                        .header("x-goog-api-key", apiKey)
                         .header("Content-Type", "application/json")
-                        .header("Api-Revision", "2026-05-20")
-                        .timeout(Duration.ofSeconds(10))
+                        .timeout(Duration.ofSeconds(30))
                         .POST(HttpRequest.BodyPublishers.ofString(jsonRequest))
                         .build();
 
@@ -167,17 +173,29 @@ public class AiDiaryScannerService {
 
                 if (response.statusCode() == 200) {
                     JsonNode rootNode = objectMapper.readTree(response.body());
-                    JsonNode steps = rootNode.path("steps");
                     String rawJson = "";
 
-                    if (steps.isArray()) {
-                        for (JsonNode step : steps) {
-                            String type = step.path("type").asText("");
-                            if (!"thought".equalsIgnoreCase(type) && step.has("content")) {
-                                JsonNode contentArr = step.path("content");
-                                if (contentArr.isArray() && !contentArr.isEmpty()) {
-                                    rawJson = contentArr.get(0).path("text").asText("");
-                                    if (!rawJson.isBlank()) break;
+                    // Standard generateContent response format
+                    JsonNode candidates = rootNode.path("candidates");
+                    if (candidates.isArray() && !candidates.isEmpty()) {
+                        JsonNode parts = candidates.get(0).path("content").path("parts");
+                        if (parts.isArray() && !parts.isEmpty()) {
+                            rawJson = parts.get(0).path("text").asText("");
+                        }
+                    }
+
+                    // Fallback response paths
+                    if (rawJson.isBlank()) {
+                        JsonNode steps = rootNode.path("steps");
+                        if (steps.isArray()) {
+                            for (JsonNode step : steps) {
+                                String type = step.path("type").asText("");
+                                if (!"thought".equalsIgnoreCase(type) && step.has("content")) {
+                                    JsonNode contentArr = step.path("content");
+                                    if (contentArr.isArray() && !contentArr.isEmpty()) {
+                                        rawJson = contentArr.get(0).path("text").asText("");
+                                        if (!rawJson.isBlank()) break;
+                                    }
                                 }
                             }
                         }
@@ -204,7 +222,7 @@ public class AiDiaryScannerService {
                         return parsed;
                     }
                 } else {
-                    log.warn("Gemini Interactions API returned HTTP {}: {}", response.statusCode(), response.body());
+                    log.warn("Gemini generateContent API ({}) returned HTTP {}: {}", modelName, response.statusCode(), response.body());
                     lastException = new RuntimeException("HTTP " + response.statusCode() + ": " + response.body());
                 }
             } catch (Exception e) {
