@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Building2,
   MapPin,
@@ -18,6 +18,8 @@ import { usePropertySetup } from '../context/PropertySetupContext';
 
 export default function PropertySetup() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isPropertySwitch = location.state?.propertySetupFlow === 'switch';
   const { propertyName, setPropertyName, address, setAddress } = usePropertySetup();
 
   const [errors, setErrors] = useState({});
@@ -41,20 +43,25 @@ export default function PropertySetup() {
 
   const handleContinue = () => {
     if (validate()) {
-      navigate('/setup/rooms');
+      navigate('/setup/rooms', {
+        state: isPropertySwitch ? { propertySetupFlow: 'switch' } : undefined,
+      });
     }
   };
 
+  const exitSetup = () => navigate(isPropertySwitch ? '/properties/select' : '/login');
+
   const handleSaveDraft = () => {
     // Saves state in context & localStorage
-    navigate('/login');
+    exitSetup();
   };
 
   return (
     <AuthLayout
       title="Property Setup"
-      onBack={() => navigate('/login')}
-      onClose={() => navigate('/login')}
+      onBack={exitSetup}
+      onClose={exitSetup}
+      onUserClick={exitSetup}
     >
       <div className="app-content" style={{ paddingTop: '4px' }}>
         {/* Step Indicator */}

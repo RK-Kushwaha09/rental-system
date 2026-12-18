@@ -39,6 +39,19 @@ public class Tenant {
 
     private String avatarUrl;
 
+    @Column(length = 32)
+    private String aadhaarNumber;
+
+    @Column(length = 255)
+    private String idProofName;
+
+    @Column(length = 120)
+    private String idProofType;
+
+    @Lob
+    @Column(columnDefinition = "LONGTEXT")
+    private String idProofData;
+
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "room_id")
     @JsonIgnoreProperties({"tenant", "property", "subMeter", "hibernateLazyInitializer", "handler"})
@@ -199,5 +212,37 @@ public class Tenant {
 
     public void setProperty(Property property) {
         this.property = property;
+    }
+
+    public String getAadhaarNumber() {
+        return aadhaarNumber;
+    }
+
+    public void setAadhaarNumber(String aadhaarNumber) {
+        this.aadhaarNumber = aadhaarNumber;
+    }
+
+    public String getIdProofName() {
+        return idProofName;
+    }
+
+    public void setIdProofName(String idProofName) {
+        this.idProofName = idProofName;
+    }
+
+    public String getIdProofType() {
+        return idProofType;
+    }
+
+    public void setIdProofType(String idProofType) {
+        this.idProofType = idProofType;
+    }
+
+    public String getIdProofData() {
+        return idProofData;
+    }
+
+    public void setIdProofData(String idProofData) {
+        this.idProofData = idProofData;
     }
 }

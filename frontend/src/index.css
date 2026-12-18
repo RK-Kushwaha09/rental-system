@@ -4,11 +4,12 @@
   --bg-input: #F1F5F9;
   --bg-input-focus: #FFFFFF;
   
-  --color-primary: #0F172A;
-  --color-primary-hover: #1E293B;
+  --color-primary: #172D52;
+  --color-primary-hover: #1E3A6A;
   
-  --color-interactive: #1D4ED8;
-  --color-interactive-hover: #1E40AF;
+  --color-interactive: #2563EB;
+  --color-interactive-hover: #1D4ED8;
+  --color-accent: #63B3FF;
   --color-interactive-light: #EFF6FF;
   --color-interactive-border: #DBEAFE;
   
@@ -64,7 +65,7 @@ html, body {
   color: var(--color-text-main);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* Tabular numerals for financial / number displays */
@@ -93,11 +94,136 @@ html, body {
   box-shadow: 0 0 24px rgba(15, 23, 42, 0.08);
 }
 
+/* Home Dashboard Responsive Shell (Mobile-first 520px -> Desktop 1020px Command Center) */
+.app-shell.dashboard-shell {
+  max-width: 520px;
+}
+
+.dashboard-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dashboard-sections-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.dashboard-col-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .app-shell.dashboard-shell {
+    max-width: 1020px;
+  }
+
+  .dashboard-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .dashboard-sections-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 18px;
+    align-items: start;
+  }
+
+  .dash-area-action {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .dash-area-rooms {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    min-width: 0;
+  }
+
+  .dash-area-activity {
+    grid-column: 1;
+    grid-row: 2;
+    min-width: 0;
+  }
+}
+
+/* Shared Responsive Multi-Page Grids (1-col Mobile -> Balanced 2-col Desktop) */
+.page-cards-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.page-two-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.room-detail-four-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (min-width: 900px) {
+  .page-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .page-two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+
+  .room-detail-four-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 16px;
+    align-items: stretch;
+  }
+
+  .room-card-tenant {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .room-card-meter {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .room-card-room {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .room-card-actions {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .page-cards-span {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 640px) {
   .app-viewport {
     background-color: var(--bg-page);
   }
-  .app-shell {
+  .app-shell,
+  .app-shell.dashboard-shell {
     max-width: 100%;
     box-shadow: none;
   }
@@ -517,6 +643,18 @@ p, span, label, input, button {
 }
 
 /* Bottom Navigation Bar - YouTube-Style Fixed Scroll-Aware Dock */
+@property --nav-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --nav-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .bottom-nav {
   position: fixed;
   bottom: 0;
@@ -528,8 +666,8 @@ p, span, label, input, button {
   border-top: 1px solid var(--color-border);
   display: flex;
   align-items: center;
-  justify-content: space-around;
-  padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)) 12px;
+  justify-content: space-evenly;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px)) 10px;
   z-index: 1000;
   box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.08);
   transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
@@ -548,7 +686,23 @@ p, span, label, input, button {
   pointer-events: none;
 }
 
+.bottom-nav-spacer {
+  height: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+@media (min-width: 900px) {
+  .dashboard-shell .bottom-nav {
+    border-radius: 16px 16px 0 0;
+    border-left: 1px solid var(--color-border);
+    border-right: 1px solid var(--color-border);
+  }
+}
+
 .bottom-nav-item {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -561,7 +715,7 @@ p, span, label, input, button {
   font-size: 11px;
   font-weight: 600;
   text-decoration: none;
-  padding: 4px 10px;
+  padding: 4px 6px;
   border-radius: var(--radius-sm);
   transition: color 0.15s ease;
   user-select: none;
@@ -572,6 +726,11 @@ p, span, label, input, button {
   color: var(--color-text-main);
 }
 
+.bottom-nav-item:focus-visible {
+  outline: 2px solid var(--color-interactive);
+  outline-offset: -2px;
+}
+
 .bottom-nav-item.active {
   color: var(--color-interactive);
   font-weight: 700;
@@ -579,6 +738,122 @@ p, span, label, input, button {
 
 .bottom-nav-item.active svg {
   stroke: var(--color-interactive);
+}
+
+.bottom-nav-item.active::after {
+  content: "";
+  position: absolute;
+  inset-block-start: -7px;
+  inset-inline: 22%;
+  border-block-start: 2.5px solid var(--color-interactive);
+  border-radius: 999px;
+}
+
+.bottom-nav-label {
+  display: block;
+  white-space: nowrap;
+  line-height: 1.2;
+  font-size: 11px;
+}
+
+/* Equal-width Maintenance tab: compact 'Maint.' when idle on narrow docks, clean full text with zero letter-chopping when active */
+.bottom-nav-item--maintenance .bottom-nav-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-align: center;
+}
+
+.bottom-nav-item--maintenance:not(.active) .bottom-nav-label-full {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.bottom-nav-item--maintenance.active .bottom-nav-label {
+  font-size: 10.5px;
+  letter-spacing: -0.015em;
+}
+
+/* Mobile: 4 equal slots visible, remaining items accessible via horizontal right-to-left scroll */
+@media (max-width: 640px) {
+  .bottom-nav {
+    padding: 8px 0 calc(8px + env(safe-area-inset-bottom, 0px)) 0;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x;
+  }
+
+  .bottom-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .bottom-nav-item {
+    flex: 0 0 25%;
+    min-width: 25%;
+    max-width: 25%;
+    padding: 4px 4px;
+    scroll-snap-align: start;
+  }
+
+  .bottom-nav-item--maintenance:not(.active) .bottom-nav-label-full {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .bottom-nav-item--maintenance:not(.active) .bottom-nav-label-short {
+    display: none;
+  }
+
+  .bottom-nav-item--maintenance.active .bottom-nav-label {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+}
+
+@supports (animation-timeline: scroll(self inline)) {
+  @media (max-width: 640px) {
+    .bottom-nav {
+      --nav-fade-size: 18px;
+      mask:
+        linear-gradient(#000, #000) no-clip subtract,
+        linear-gradient(to right, #000, transparent) 0 0 / var(--nav-fade-start) 100% no-repeat no-clip,
+        linear-gradient(to right, transparent, #000) 100% 0 / var(--nav-fade-end) 100% no-repeat no-clip;
+      animation: bottomNavRevealFadeStart linear both, bottomNavHideFadeEnd linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: 0 var(--nav-fade-size), calc(100% - var(--nav-fade-size)) 100%;
+    }
+  }
+}
+
+@keyframes bottomNavRevealFadeStart {
+  to {
+    --nav-fade-start: var(--nav-fade-size);
+  }
+}
+
+@keyframes bottomNavHideFadeEnd {
+  from {
+    --nav-fade-end: var(--nav-fade-size);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bottom-nav,
+  .bottom-nav-item,
+  .bottom-nav-item--marquee .bottom-nav-label-inner {
+    transition: none;
+    animation: none;
+  }
 }
 
 /* Tenant Filter Pills */
@@ -787,5 +1062,213 @@ input[type=number] {
 }
 .no-spinner {
   -moz-appearance: textfield !important;
+}
+
+/* Responsive Billing History Modal */
+.billing-history-overlay {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(3px);
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+}
+
+.billing-history-modal {
+  width: 100%;
+  max-width: 100%;
+  max-height: 93dvh;
+  background-color: #F8FAFC;
+  border-top-left-radius: 20px;
+  border-top-right-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.22);
+}
+
+@media (min-width: 768px) {
+  .billing-history-overlay {
+    align-items: center;
+    padding: 24px;
+  }
+
+  .billing-history-modal {
+    max-width: 960px;
+    max-height: 88vh;
+    border-radius: 20px;
+    box-shadow: 0 24px 48px rgba(15, 23, 42, 0.28);
+  }
+}
+
+/* Responsive Add/Edit Tenant Onboarding Layout (1-col Mobile -> Balanced 2-col + Full Ledger Desktop) */
+.add-tenant-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.add-tenant-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.add-tenant-phone-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.add-tenant-manual-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.add-tenant-footer-bar {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.add-tenant-footer-cancel {
+  flex: 1;
+}
+
+.add-tenant-footer-save {
+  flex: 2;
+}
+
+.add-tenant-room-pill {
+  display: none;
+}
+
+/* Slightly compact input sizing inside Add/Edit Tenant Information card */
+.add-tenant-info-card {
+  gap: 12px !important;
+}
+
+.add-tenant-info-card .form-group {
+  gap: 5px;
+}
+
+.add-tenant-info-card .form-label {
+  font-size: 13px;
+}
+
+.add-tenant-info-card .input-container {
+  height: 46px;
+  padding: 0 13px;
+  border-radius: 10px;
+}
+
+.add-tenant-info-card .input-icon-left {
+  margin-right: 9px;
+}
+
+.add-tenant-info-card .input-field {
+  font-size: 14.5px;
+}
+
+.add-tenant-desktop-only {
+  display: none;
+}
+
+.add-tenant-mobile-only {
+  display: block;
+}
+
+.add-tenant-manual-body[data-expanded="false"] {
+  display: none;
+}
+
+.add-tenant-manual-body[data-expanded="true"] {
+  display: flex;
+}
+
+@media (min-width: 900px) {
+  .add-tenant-desktop-only {
+    display: block;
+  }
+
+  .add-tenant-mobile-only {
+    display: none;
+  }
+
+  .add-tenant-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+    gap: 16px;
+    align-items: start;
+  }
+
+  .add-tenant-phone-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .add-tenant-manual-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    align-items: stretch;
+  }
+
+  .add-tenant-manual-card {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .add-tenant-manual-body[data-expanded="false"],
+  .add-tenant-manual-body[data-expanded="true"] {
+    display: flex;
+    flex: 1;
+  }
+
+  .add-tenant-manual-chevron {
+    display: none;
+  }
+
+  .add-tenant-footer-bar {
+    background-color: #FFFFFF;
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    padding: 10px 14px;
+    width: fit-content;
+    margin: 6px auto 0;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    box-shadow: var(--shadow-subtle);
+  }
+
+  .add-tenant-footer-cancel {
+    flex: 0 0 auto;
+    min-width: 130px;
+  }
+
+  .add-tenant-footer-save {
+    flex: 0 0 auto;
+    min-width: 210px;
+    padding: 0 24px;
+  }
+
+  .add-tenant-room-pill {
+    display: inline-flex;
+  }
+}
+
+.app-shell.invoice-paper-shell {
+  max-width: 680px;
+}
+
+@media (max-width: 640px) {
+  .app-shell.invoice-paper-shell {
+    max-width: 100%;
+  }
 }
 

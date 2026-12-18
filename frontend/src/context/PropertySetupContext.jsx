@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
 const PropertySetupContext = createContext(null);
 
@@ -52,6 +52,19 @@ export function PropertySetupProvider({ children }) {
     const saved = localStorage.getItem('rm_created_property');
     return saved ? JSON.parse(saved) : null;
   });
+  const [selectedPropertyId, setSelectedPropertyIdState] = useState(() =>
+    localStorage.getItem('rm_selected_property_id') || ''
+  );
+
+  const setSelectedPropertyId = useCallback((propertyId) => {
+    const value = propertyId ? String(propertyId) : '';
+    setSelectedPropertyIdState(value);
+    if (value) {
+      localStorage.setItem('rm_selected_property_id', value);
+    } else {
+      localStorage.removeItem('rm_selected_property_id');
+    }
+  }, []);
 
   // Keep localStorage updated for owner
   useEffect(() => {
@@ -208,6 +221,8 @@ export function PropertySetupProvider({ children }) {
         setDefaultElectricityRate,
         createdProperty,
         createProperty,
+        selectedPropertyId,
+        setSelectedPropertyId,
         resetSetup,
       }}
     >

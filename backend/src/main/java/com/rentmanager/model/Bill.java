@@ -45,6 +45,9 @@ public class Bill {
 
     private String paymentDate;
 
+    @Column(length = 120)
+    private String paymentCoveredBy;
+
     private Double closingAdvance;
 
     private Double closingDue;
@@ -282,5 +285,13 @@ public class Bill {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public String getPaymentCoveredBy() {
+        return paymentCoveredBy;
+    }
+
+    public void setPaymentCoveredBy(String paymentCoveredBy) {
+        this.paymentCoveredBy = paymentCoveredBy;
     }
 }

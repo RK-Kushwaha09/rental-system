@@ -98,8 +98,8 @@ public class AuthService {
 
         String rawMobile = request.getMobile() != null ? request.getMobile().trim() : "";
         String cleanMobile = rawMobile.replaceAll("\\D", "");
-        if (cleanMobile.length() < 10) {
-            return ApiResponse.error("A valid 10-digit mobile number is required.");
+        if (cleanMobile.length() < 9) {
+            return ApiResponse.error("A valid mobile number is required.");
         }
 
         String email = request.getEmail() != null ? request.getEmail().trim().toLowerCase() : "";
@@ -167,6 +167,9 @@ public class AuthService {
         if (cleanMobile.length() >= 10) {
             userOpt = userRepository.findByMobile(cleanMobile)
                     .or(() -> userRepository.findByMobile(input));
+        } else if (!cleanMobile.isEmpty()) {
+            userOpt = userRepository.findByMobile(cleanMobile)
+                    .or(() -> userRepository.findByMobile(input));
         }
         if (userOpt.isEmpty() && input.contains("@")) {
             userOpt = userRepository.findByEmail(input.toLowerCase());
@@ -202,6 +205,9 @@ public class AuthService {
 
         Optional<User> userOpt = Optional.empty();
         if (cleanMobile.length() >= 10) {
+            userOpt = userRepository.findByMobile(cleanMobile)
+                    .or(() -> userRepository.findByMobile(input));
+        } else if (!cleanMobile.isEmpty()) {
             userOpt = userRepository.findByMobile(cleanMobile)
                     .or(() -> userRepository.findByMobile(input));
         }
@@ -268,6 +274,8 @@ public class AuthService {
         String cleanMobile = identifier.replaceAll("\\D", "");
         Optional<User> userOpt = Optional.empty();
         if (cleanMobile.length() >= 10) {
+            userOpt = userRepository.findByMobile(cleanMobile);
+        } else if (!cleanMobile.isEmpty()) {
             userOpt = userRepository.findByMobile(cleanMobile);
         }
         if (userOpt.isEmpty() && identifier.contains("@")) {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Home, DoorClosed, Users, Receipt, LayoutGrid } from 'lucide-react';
+import { AppIcon } from './AppIcons';
 
 export default function BottomNav() {
   const navigate = useNavigate();
@@ -8,21 +8,31 @@ export default function BottomNav() {
   const [visible, setVisible] = useState(true);
   const lastScrollYRef = useRef(0);
   const scrollStopTimerRef = useRef(null);
+  const navRef = useRef(null);
+  const activeItemRef = useRef(null);
+  const dragStateRef = useRef({ active: false, startX: 0, startScrollLeft: 0, moved: false });
 
   const currentPath = location.pathname;
 
   const navItems = [
-    { label: 'Home', path: '/home', icon: Home },
-    { label: 'Rooms', path: '/rooms', icon: DoorClosed },
-    { label: 'Tenants', path: '/tenants', icon: Users },
-    { label: 'Bills', path: '/bills', icon: Receipt },
-    { label: 'More', path: '/more', icon: LayoutGrid },
+    { label: 'Home', path: '/home', iconName: 'home' },
+    { label: 'Rooms', path: '/rooms', iconName: 'rooms' },
+    { label: 'Tenants', path: '/tenants', iconName: 'tenants' },
+    { label: 'Bills', path: '/bills', iconName: 'bills' },
+    { label: 'Maintenance', path: '/maintenance', iconName: 'maintenance', compactAlt: 'Maint.' },
+    { label: 'More', path: '/more', iconName: 'more' },
   ];
 
-  // Keep navbar visible on navigation
+  // Keep navbar visible on navigation and bring active item cleanly into view
   useEffect(() => {
     setVisible(true);
     lastScrollYRef.current = window.pageYOffset || document.documentElement.scrollTop || 0;
+    const raf = window.requestAnimationFrame(() => {
+      if (activeItemRef.current && navRef.current && navRef.current.scrollWidth > navRef.current.clientWidth) {
+        activeItemRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [currentPath]);
 
   // YouTube-style scroll behavior:
@@ -91,6 +101,39 @@ export default function BottomNav() {
     };
   }, []);
 
+  const handlePointerDown = (e) => {
+    if (e.pointerType !== 'mouse' || !navRef.current) return;
+    if (navRef.current.scrollWidth <= navRef.current.clientWidth) return;
+    dragStateRef.current = {
+      active: true,
+      startX: e.clientX,
+      startScrollLeft: navRef.current.scrollLeft,
+      moved: false,
+    };
+  };
+
+  const handlePointerMove = (e) => {
+    if (!dragStateRef.current.active || !navRef.current) return;
+    const dx = e.clientX - dragStateRef.current.startX;
+    if (Math.abs(dx) > 6) {
+      dragStateRef.current.moved = true;
+    }
+    if (dragStateRef.current.moved) {
+      navRef.current.scrollLeft = dragStateRef.current.startScrollLeft - dx;
+    }
+  };
+
+  const handlePointerEnd = () => {
+    dragStateRef.current.active = false;
+  };
+
+  const handleWheel = (e) => {
+    if (!navRef.current || navRef.current.scrollWidth <= navRef.current.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      navRef.current.scrollLeft += e.deltaY;
+    }
+  };
+
   return (
     <>
       {/* Layout Spacer so the page's last cards/buttons are never hidden behind the fixed bar */}
@@ -98,11 +141,16 @@ export default function BottomNav() {
 
       {/* YouTube-Style Fixed Floating Bottom Navigation */}
       <nav
+        ref={navRef}
         className={`bottom-nav ${visible ? 'nav-visible' : 'nav-hidden'}`}
         aria-label="Main Navigation"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onWheel={handleWheel}
       >
         {navItems.map((item) => {
-          const IconComponent = item.icon;
           const isActive =
             item.label === 'Home'
               ? currentPath === '/home' || currentPath === '/dashboard' || currentPath === '/'
@@ -112,6 +160,8 @@ export default function BottomNav() {
               ? currentPath.startsWith('/tenants')
               : item.label === 'Bills'
               ? currentPath.startsWith('/bills')
+              : item.label === 'Maintenance'
+              ? currentPath.startsWith('/maintenance')
               : item.label === 'More'
               ? currentPath.startsWith('/more')
               : currentPath === item.path;
@@ -119,16 +169,41 @@ export default function BottomNav() {
           return (
             <button
               key={item.label}
+              ref={isActive ? activeItemRef : null}
               type="button"
-              className={`bottom-nav-item ${isActive ? 'active' : ''}`}
+              className={`bottom-nav-item ${isActive ? 'active' : ''} ${item.compactAlt ? 'bottom-nav-item--maintenance' : ''}`}
               onClick={() => {
+                if (dragStateRef.current.moved) {
+                  dragStateRef.current.moved = false;
+                  return;
+                }
                 navigate(item.path);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               aria-label={item.label}
+              aria-current={isActive ? 'page' : undefined}
+              title={item.label}
             >
-              <IconComponent size={20} strokeWidth={isActive ? 2.5 : 2} />
-              <span>{item.label}</span>
+              <AppIcon
+                name={item.iconName}
+                size={21}
+                strokeWidth={isActive ? 2 : 1.8}
+                active={isActive}
+              />
+              <span className="bottom-nav-label">
+                {item.compactAlt ? (
+                  <>
+                    <span className="bottom-nav-label-full">{item.label}</span>
+                    {!isActive && (
+                      <span className="bottom-nav-label-short" aria-hidden="true">
+                        {item.compactAlt}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  item.label
+                )}
+              </span>
             </button>
           );
         })}

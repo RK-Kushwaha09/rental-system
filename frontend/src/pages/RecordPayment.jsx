@@ -17,6 +17,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { billingAPI, paymentAPI } from '../services/api';
+import { formatBillingPeriodLabel } from '../utils/dateUtils';
 
 export default function RecordPayment() {
   const navigate = useNavigate();
@@ -60,7 +61,8 @@ export default function RecordPayment() {
         const data = await billingAPI.getInvoice(invNumber);
         if (!isMounted) return;
         setBill(data);
-        const payable = Number(data.totalPayable || 0);
+        const hasPriorPartial = Number(data.closingDue) > 0 && Number(data.amountReceived || 0) > 0;
+        const payable = hasPriorPartial ? Number(data.closingDue) : Number(data.totalPayable || 0);
         setAmountReceived(payable);
         setTransactionRef(`UPI/${new Date().getFullYear()}/${Math.floor(1000000 + Math.random() * 9000000)}`);
       } catch (err) {
@@ -78,7 +80,8 @@ export default function RecordPayment() {
     };
   }, [invoiceNumberParam]);
 
-  const totalInvoiced = Number(bill?.totalPayable || 0);
+  const hasPriorPartial = Number(bill?.closingDue) > 0 && Number(bill?.amountReceived || 0) > 0;
+  const totalInvoiced = hasPriorPartial ? Number(bill?.closingDue) : Number(bill?.totalPayable || 0);
   const remainingDue = Math.max(0, totalInvoiced - amountReceived);
   const isFullySettled = amountReceived >= totalInvoiced;
   const isOverpaid = amountReceived > totalInvoiced;
@@ -237,7 +240,7 @@ export default function RecordPayment() {
                       </span>
                     </div>
                     <div style={{ fontSize: '12px', color: '#64748B', marginTop: '1px' }}>
-                      {bill.billingPeriod || 'October 2026 Rent & Utilities'} • {bill.invoiceNumber}
+                      {formatBillingPeriodLabel(bill.billingPeriod, bill.billingMonth) || 'October 2026 Rent & Utilities'} • {bill.invoiceNumber}
                     </div>
                   </div>
                 </div>
@@ -252,7 +255,9 @@ export default function RecordPayment() {
                   }}
                 >
                   <div>
-                    <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Total Invoiced</div>
+                    <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
+                      {hasPriorPartial ? 'Remaining Balance Due' : 'Total Invoiced'}
+                    </div>
                     <div className="tabular-nums" style={{ fontSize: '20px', fontWeight: 900, marginTop: '2px' }}>
                       ₹{totalInvoiced.toLocaleString('en-IN')}
                     </div>

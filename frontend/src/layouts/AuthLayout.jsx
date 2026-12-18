@@ -14,6 +14,7 @@ export default function AuthLayout({
   onBack,
   showClose = true,
   onClose,
+  onUserClick,
   showUser = true,
   children,
 }) {
@@ -94,7 +95,7 @@ export default function AuthLayout({
                 className="user-avatar-circle"
                 title="Owner Account"
                 style={{ cursor: 'pointer' }}
-                onClick={() => navigate('/login')}
+                onClick={onUserClick || (() => navigate('/login'))}
               >
                 <User size={18} strokeWidth={2.4} />
               </div>

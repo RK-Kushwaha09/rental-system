@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { PropertySetupProvider } from './context/PropertySetupContext';
 
@@ -13,6 +13,7 @@ import HomeDashboard from './pages/HomeDashboard';
 import Rooms from './pages/Rooms';
 import RoomDetail from './pages/RoomDetail';
 import Tenants from './pages/Tenants';
+import TenantProfile from './pages/TenantProfile';
 import AddTenant from './pages/AddTenant';
 import BillsDashboard from './pages/BillsDashboard';
 import BillCreator from './pages/BillCreator';
@@ -20,7 +21,10 @@ import BillReceipt from './pages/BillReceipt';
 import RecordPayment from './pages/RecordPayment';
 import PaymentSuccess from './pages/PaymentSuccess';
 import PropertySettings from './pages/PropertySettings';
-import { AlertTriangle } from 'lucide-react';
+import MobilePreview from './pages/MobilePreview';
+import MaintenanceDashboard from './pages/MaintenanceDashboard';
+import PropertySelect from './pages/PropertySelect';
+import { AppIcon } from './components/AppIcons';
 import { getApiBaseUrl } from './services/api';
 
 /**
@@ -60,17 +64,18 @@ class ErrorBoundary extends React.Component {
           >
             <div
               style={{
-                width: '56px',
-                height: '56px',
-                borderRadius: '16px',
-                backgroundColor: '#FEE2E2',
+                width: '52px',
+                height: '52px',
+                borderRadius: '14px',
+                backgroundColor: '#F8FAFC',
+                border: '1px solid #FECACA',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 color: '#DC2626',
               }}
             >
-              <AlertTriangle size={28} />
+              <AppIcon name="outstanding" size={24} color="#DC2626" />
             </div>
             <h2 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--color-text-main)' }}>
               Something went wrong
@@ -151,6 +156,59 @@ function HardwareBackButtonHandler() {
   return null;
 }
 
+function DesktopMobilePreviewToggle() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 900 : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsDesktop(window.innerWidth >= 900);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  if (typeof window === 'undefined') return null;
+  const isInIframe = window.self !== window.top;
+  const isCapacitor =
+    window.location.protocol === 'capacitor:' ||
+    Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+
+  if (!isDesktop || isInIframe || isCapacitor || location.pathname === '/preview') {
+    return null;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => navigate(`/preview?path=${encodeURIComponent(location.pathname + location.search)}`)}
+      title="Open Interactive Mobile Phone Frame"
+      style={{
+        position: 'fixed',
+        right: '20px',
+        bottom: '20px',
+        zIndex: 1100,
+        backgroundColor: '#172D52',
+        color: '#FFFFFF',
+        border: '1px solid #2A4370',
+        borderRadius: '9999px',
+        padding: '10px 16px',
+        fontSize: '12.5px',
+        fontWeight: 700,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '7px',
+        cursor: 'pointer',
+        boxShadow: '0 10px 25px rgba(23, 45, 82, 0.28)',
+      }}
+    >
+      <AppIcon name="smartphone" size={15} color="#63B3FF" />
+      <span>Mobile Preview</span>
+    </button>
+  );
+}
+
 export default function App() {
   useEffect(() => {
     // Silent pre-warm ping on launch to wake up Render cloud backend immediately (eliminates cold start wait)
@@ -167,7 +225,11 @@ export default function App() {
       <ErrorBoundary>
         <BrowserRouter>
           <HardwareBackButtonHandler />
+          <DesktopMobilePreviewToggle />
           <Routes>
+          {/* Mobile Phone Frame Simulator (Laptop Preview) */}
+          <Route path="/preview" element={<MobilePreview />} />
+
           {/* Default redirect to Login */}
           <Route path="/" element={<Navigate to="/login" replace />} />
 
@@ -178,6 +240,9 @@ export default function App() {
           <Route path="/setup/rooms" element={<RoomsSetup />} />
           <Route path="/setup/pricing" element={<PricingSetup />} />
           <Route path="/setup/review" element={<PropertyReview />} />
+
+          {/* Protected property selector */}
+          <Route path="/properties/select" element={<ProtectedRoute><PropertySelect /></ProtectedRoute>} />
 
           {/* Protected Home Dashboard */}
           <Route path="/home" element={<ProtectedRoute><HomeDashboard /></ProtectedRoute>} />
@@ -194,6 +259,7 @@ export default function App() {
           <Route path="/tenants/add" element={<ProtectedRoute><AddTenant /></ProtectedRoute>} />
           <Route path="/tenants/edit/:tenantId" element={<ProtectedRoute><AddTenant /></ProtectedRoute>} />
           <Route path="/tenants/edit" element={<ProtectedRoute><AddTenant /></ProtectedRoute>} />
+          <Route path="/tenants/:tenantId" element={<ProtectedRoute><TenantProfile /></ProtectedRoute>} />
 
           {/* Protected Billing & Receipts Flow */}
           <Route path="/bills" element={<ProtectedRoute><BillsDashboard /></ProtectedRoute>} />
@@ -205,6 +271,10 @@ export default function App() {
           {/* Protected Payments Flow */}
           <Route path="/payments/record" element={<ProtectedRoute><RecordPayment /></ProtectedRoute>} />
           <Route path="/payments/success" element={<ProtectedRoute><PaymentSuccess /></ProtectedRoute>} />
+
+          {/* Protected property maintenance and other expenses */}
+          <Route path="/maintenance" element={<ProtectedRoute><MaintenanceDashboard /></ProtectedRoute>} />
+          <Route path="/maintenance/expenses" element={<ProtectedRoute><MaintenanceDashboard /></ProtectedRoute>} />
 
           {/* Protected Property Settings & Management Controls (More Tab) */}
           <Route path="/more" element={<ProtectedRoute><PropertySettings /></ProtectedRoute>} />

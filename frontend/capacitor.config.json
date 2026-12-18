@@ -1,6 +1,6 @@
 {
   "appId": "com.rentmanager.pro",
-  "appName": "RentManager Pro",
+  "appName": "Vasatiq",
   "webDir": "dist",
   "server": {
     "androidScheme": "https",

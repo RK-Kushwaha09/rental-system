@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   CheckCircle,
   Building2,
@@ -19,6 +19,12 @@ import { propertyAPI } from '../services/api';
 
 export default function PropertyReview() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isPropertySwitch = location.state?.propertySetupFlow === 'switch';
+  const navigateSetup = (path) => navigate(path, {
+    state: isPropertySwitch ? { propertySetupFlow: 'switch' } : undefined,
+  });
+  const exitSetup = () => navigate(isPropertySwitch ? '/properties/select' : '/login');
   const {
     propertyName,
     address,
@@ -58,8 +64,9 @@ export default function PropertyReview() {
   return (
     <AuthLayout
       title="Property Setup"
-      onBack={() => navigate('/setup/pricing')}
-      onClose={() => navigate('/login')}
+      onBack={() => navigateSetup('/setup/pricing')}
+      onClose={exitSetup}
+      onUserClick={exitSetup}
     >
       <div className="app-content" style={{ paddingTop: '4px', gap: '14px' }}>
         {/* Stepper with all 3 previous completed & 4 active */}
@@ -147,7 +154,7 @@ export default function PropertyReview() {
 
             <button
               type="button"
-              onClick={() => navigate('/setup/property')}
+              onClick={() => navigateSetup('/setup/property')}
               style={{
                 background: 'none',
                 border: 'none',
@@ -267,7 +274,7 @@ export default function PropertyReview() {
 
             <button
               type="button"
-              onClick={() => navigate('/setup/rooms')}
+              onClick={() => navigateSetup('/setup/rooms')}
               style={{
                 background: 'none',
                 border: 'none',
@@ -403,7 +410,7 @@ export default function PropertyReview() {
 
             <button
               type="button"
-              onClick={() => navigate('/setup/pricing')}
+              onClick={() => navigateSetup('/setup/pricing')}
               style={{
                 background: 'none',
                 border: 'none',

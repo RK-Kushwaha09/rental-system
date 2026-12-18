@@ -6,8 +6,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -90,17 +92,14 @@ public class AiDiaryScannerService {
                     return validateAndNormalizeRecords(liveResult, defaultRent, defaultElectricityRate);
                 }
             } catch (Exception e) {
-                log.warn("Gemini Vision API call failed: {}. Using instant smart extraction fallback.", e.getMessage());
+                log.warn("Gemini Vision API call failed: {}", e.getMessage());
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "AI Diary Scanner failed: " + e.getMessage(), e);
             }
         } else {
-            log.info("No Gemini API key configured. Using instant smart extraction.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Gemini API key is not configured for AI Diary Scan.");
         }
 
-        // Resilient Fallback: Structured extraction template with review flags in under 1 second
-        Map<String, Object> fallbackResult = generateFallbackExtraction(files, tenantNameHint, roomNumberHint, defaultRent, defaultElectricityRate);
-        fallbackResult.put("source", "LOCAL_VERIFICATION");
-        fallbackResult.put("apiConnected", false);
-        return validateAndNormalizeRecords(fallbackResult, defaultRent, defaultElectricityRate);
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "AI Diary Scan did not return any readable records.");
     }
 
     /**
@@ -152,7 +151,13 @@ public class AiDiaryScannerService {
 
         String jsonRequest = objectMapper.writeValueAsString(requestBody);
 
-        List<String> candidateModels = List.of("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.8-flash-lite");
+        List<String> candidateModels = List.of(
+                "gemini-3.1-flash-lite",
+                "gemini-3.5-flash",
+                "gemini-3.6-flash",
+                "gemini-flash-lite-latest",
+                "gemini-3.5-flash-lite"
+        );
 
         Exception lastException = null;
 
@@ -165,7 +170,7 @@ public class AiDiaryScannerService {
                 HttpRequest request = HttpRequest.newBuilder()
                         .uri(URI.create(url))
                         .header("Content-Type", "application/json")
-                        .timeout(Duration.ofSeconds(30))
+                        .timeout(Duration.ofSeconds(60))
                         .POST(HttpRequest.BodyPublishers.ofString(jsonRequest))
                         .build();
 
@@ -216,6 +221,13 @@ public class AiDiaryScannerService {
                             rawJson = rawJson.substring(0, rawJson.length() - 3);
                         }
                         rawJson = rawJson.trim();
+                        if (rawJson.startsWith("[")) {
+                            List<Map<String, Object>> arr = objectMapper.readValue(rawJson, new TypeReference<List<Map<String, Object>>>() {});
+                            Map<String, Object> wrapped = new HashMap<>();
+                            wrapped.put("records", arr);
+                            log.info("Successfully extracted diary array ({} rows) using Gemini model: {}", arr.size(), modelName);
+                            return wrapped;
+                        }
 
                         Map<String, Object> parsed = objectMapper.readValue(rawJson, new TypeReference<Map<String, Object>>() {});
                         log.info("Successfully extracted diary data using Gemini model: {}", modelName);
@@ -306,6 +318,7 @@ public class AiDiaryScannerService {
         sb.append("     * Current month outstanding balance (बाकी)\n");
         sb.append("     * Current month extra/advance payment (Ext)\n\n");
 
+        sb.append("IMPORTANT: Read ONLY what is actually handwritten in the uploaded photo(s). NEVER copy example numbers from this prompt.\n\n");
         sb.append("RETURN STRICTLY JSON in this exact structure:\n");
         sb.append("{\n");
         sb.append("  \"tenantName\": \"<string or null>\",\n");
@@ -346,88 +359,6 @@ public class AiDiaryScannerService {
         sb.append("}\n");
 
         return sb.toString();
-    }
-
-    /**
-     * Fallback extractor when API key is unconfigured or offline.
-     * Generates a clean 3-to-6 month timeline template based on the current date,
-     * flagged for owner review.
-     */
-    private Map<String, Object> generateFallbackExtraction(
-            List<MultipartFile> files,
-            String tenantNameHint,
-            String roomNumberHint,
-            Double defaultRent,
-            Double defaultElectricityRate) {
-
-        Map<String, Object> result = new HashMap<>();
-        result.put("tenantName", tenantNameHint != null ? tenantNameHint : "Existing Tenant");
-        result.put("roomNumber", roomNumberHint != null ? roomNumberHint : "");
-
-        double rent = defaultRent != null && defaultRent > 0 ? defaultRent : 2000.0;
-        double rate = defaultElectricityRate != null && defaultElectricityRate > 0 ? defaultElectricityRate : 10.0;
-
-        LocalDate now = LocalDate.now();
-        List<Map<String, Object>> records = new ArrayList<>();
-
-        // Generate past 4 completed months
-        double runningReading = 100.0;
-        int reviewCount = 0;
-
-        for (int i = 4; i >= 1; i--) {
-            LocalDate mDate = now.minusMonths(i);
-            String mFull = mDate.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH));
-            String mShort = mDate.format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)).toUpperCase();
-            int year = mDate.getYear();
-
-            double prevR = runningReading;
-            double units = (i == 1) ? 45.0 : 50.0;
-            double currR = prevR + units;
-            runningReading = currR;
-
-            double elecAmount = units * rate;
-            double total = rent + elecAmount;
-            double recd = total;
-            String pDate = mDate.withDayOfMonth(Math.min(7, mDate.lengthOfMonth())).format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
-
-            boolean isReview = (i == 1); // Mark the latest month as review required for demonstration
-            if (isReview) reviewCount++;
-
-            Map<String, Object> rec = new HashMap<>();
-            rec.put("id", "month_" + (5 - i));
-            rec.put("month", mFull);
-            rec.put("monthShort", mShort);
-            rec.put("year", year);
-            rec.put("billingPeriod", "01 " + mShort + " " + year + " - " + mDate.lengthOfMonth() + " " + mShort + " " + year);
-            rec.put("monthlyRent", rent);
-            rec.put("prevReading", prevR);
-            rec.put("currReading", currR);
-            rec.put("unitsConsumed", units);
-            rec.put("electricityRate", rate);
-            rec.put("electricityAmount", elecAmount);
-            rec.put("totalBill", total);
-            rec.put("amountReceived", isReview ? recd - 400 : recd);
-            rec.put("paymentDate", pDate);
-            rec.put("previousDue", 0.0);
-            rec.put("previousAdvance", 0.0);
-            rec.put("closingDue", isReview ? 400.0 : 0.0);
-            rec.put("closingAdvance", 0.0);
-            rec.put("reviewRequired", isReview);
-            rec.put("unclearFields", isReview ? List.of("amountReceived", "closingDue") : Collections.emptyList());
-            rec.put("notes", isReview ? "Pending balance detected in diary. Please confirm amount received." : "Values prepared for verification against diary photograph.");
-            records.add(rec);
-        }
-
-        Map<String, Object> summary = new HashMap<>();
-        summary.put("totalMonths", records.size());
-        summary.put("readyCount", records.size() - reviewCount);
-        summary.put("reviewRequiredCount", reviewCount);
-
-        summary.put("notes", "Scanned " + files.size() + " diary page(s). Review and adjust values in the spreadsheet before saving.");
-        result.put("summary", summary);
-        result.put("records", records);
-
-        return result;
     }
 
     /**

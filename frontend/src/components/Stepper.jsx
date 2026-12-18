@@ -1,6 +1,6 @@
 import React from 'react';
 import { Check } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 const STEPS = [
   { step: 1, label: 'PROPERTY', path: '/setup/property' },
@@ -15,11 +15,12 @@ const STEPS = [
  */
 export default function Stepper({ currentStep = 1, clickable = true }) {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleStepClick = (step) => {
     // Only allow clicking to prior steps or current step
     if (clickable && step.step <= currentStep) {
-      navigate(step.path);
+      navigate(step.path, { state: location.state });
     }
   };
 

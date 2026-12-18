@@ -34,6 +34,11 @@ public class PropertyController {
         return ResponseEntity.ok(propertyService.getSetupStatus());
     }
 
+    @GetMapping("/owned")
+    public ResponseEntity<List<Property>> getOwnedProperties() {
+        return ResponseEntity.ok(propertyService.getOwnedProperties());
+    }
+
     @GetMapping
     public ResponseEntity<Property> getCurrentProperty() {
         return propertyService.getCurrentOwnerProperty()
@@ -43,7 +48,7 @@ public class PropertyController {
 
     @GetMapping("/{id}")
     public ResponseEntity<Property> getProperty(@PathVariable("id") String id) {
-        return propertyService.getCurrentOwnerProperty()
+        return propertyService.getOwnedProperty(id)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
@@ -117,6 +122,11 @@ public class PropertyController {
     @GetMapping("/rooms-inventory")
     public ResponseEntity<List<Map<String, Object>>> getRoomsInventory() {
         return ResponseEntity.ok(propertyService.getRoomsInventory());
+    }
+
+    @GetMapping("/{id}/rooms-inventory")
+    public ResponseEntity<List<Map<String, Object>>> getRoomsInventory(@PathVariable Long id) {
+        return ResponseEntity.ok(propertyService.getRoomsInventory(id));
     }
 
     @GetMapping("/rooms/{roomId}")

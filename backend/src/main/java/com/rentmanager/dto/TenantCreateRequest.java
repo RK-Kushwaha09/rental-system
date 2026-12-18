@@ -152,5 +152,42 @@ public class TenantCreateRequest {
     public void setStatus(String status) {
         this.status = status;
     }
+
+    private String aadhaarNumber;
+    private String idProofName;
+    private String idProofType;
+    private String idProofData;
+
+    public String getAadhaarNumber() {
+        return aadhaarNumber;
+    }
+
+    public void setAadhaarNumber(String aadhaarNumber) {
+        this.aadhaarNumber = aadhaarNumber;
+    }
+
+    public String getIdProofName() {
+        return idProofName;
+    }
+
+    public void setIdProofName(String idProofName) {
+        this.idProofName = idProofName;
+    }
+
+    public String getIdProofType() {
+        return idProofType;
+    }
+
+    public void setIdProofType(String idProofType) {
+        this.idProofType = idProofType;
+    }
+
+    public String getIdProofData() {
+        return idProofData;
+    }
+
+    public void setIdProofData(String idProofData) {
+        this.idProofData = idProofData;
+    }
 }
 

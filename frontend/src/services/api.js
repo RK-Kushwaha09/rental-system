@@ -51,6 +51,16 @@ const API_BASE_URL = getApiBaseUrl();
  * Execute fetch request with Authorization header and unified error handling
  */
 async function request(endpoint, options = {}) {
+  const selectedPropertyId = localStorage.getItem('rm_selected_property_id');
+  if (selectedPropertyId && !endpoint.startsWith('/auth/')) {
+    const [path, queryString = ''] = endpoint.split('?');
+    const query = new URLSearchParams(queryString);
+    if (!query.has('propertyId')) {
+      query.set('propertyId', selectedPropertyId);
+      endpoint = `${path}?${query.toString()}`;
+    }
+  }
+
   const baseUrl = getApiBaseUrl();
   const url = `${baseUrl}${endpoint}`;
   const headers = { ...(options.headers || {}) };
@@ -87,6 +97,16 @@ async function request(endpoint, options = {}) {
   return data;
 }
 
+function rememberAuthenticatedOwner(user) {
+  if (!user?.id) return;
+
+  const ownerId = String(user.id);
+  if (localStorage.getItem('rm_selected_property_owner') !== ownerId) {
+    localStorage.removeItem('rm_selected_property_id');
+  }
+  localStorage.setItem('rm_selected_property_owner', ownerId);
+}
+
 /**
  * Authentication Endpoints (POST /api/auth/...)
  * Strictly backend-only. ZERO mock fallback.
@@ -105,6 +125,7 @@ export const authAPI = {
     if (res.token) {
       localStorage.setItem('rm_auth_token', res.token);
     }
+    rememberAuthenticatedOwner(res.user);
     return res;
   },
 
@@ -121,6 +142,7 @@ export const authAPI = {
     if (res.token) {
       localStorage.setItem('rm_auth_token', res.token);
     }
+    rememberAuthenticatedOwner(res.user);
     return res;
   },
 
@@ -149,6 +171,7 @@ export const authAPI = {
     if (res.token) {
       localStorage.setItem('rm_auth_token', res.token);
     }
+    rememberAuthenticatedOwner(res.user);
     return res;
   },
 
@@ -165,6 +188,7 @@ export const authAPI = {
     if (res.token) {
       localStorage.setItem('rm_auth_token', res.token);
     }
+    rememberAuthenticatedOwner(res.user);
     return res;
   },
 };
@@ -183,6 +207,10 @@ export const propertyAPI = {
 
   async getSetupStatus() {
     return await request('/properties/setup-status');
+  },
+
+  async getOwnedProperties() {
+    return await request('/properties/owned');
   },
 
   // Mutation: NO fake fallback
@@ -226,6 +254,10 @@ export const propertyAPI = {
 
   async getRoomsInventory() {
     return await request('/properties/rooms-inventory');
+  },
+
+  async getRoomsInventoryForProperty(propertyId) {
+    return await request(`/properties/${propertyId}/rooms-inventory`);
   },
 
   async getRoomDetail(roomId = '101') {
@@ -356,10 +388,11 @@ export const billingAPI = {
     });
   },
 
-  async getDraftBill(tenantId, month) {
+  async getDraftBill(tenantId, month, missedCycleDate) {
     const q = new URLSearchParams();
     if (tenantId) q.append('tenantId', tenantId);
     if (month) q.append('month', month);
+    if (missedCycleDate) q.append('missedCycleDate', missedCycleDate);
     return await request(`/bills/draft?${q.toString()}`);
   },
 
@@ -385,6 +418,71 @@ export const paymentAPI = {
 
   async getReceipt(receiptNumber) {
     return await request(`/payments/${encodeURIComponent(receiptNumber)}`);
+  },
+};
+
+/**
+ * Property-scoped maintenance, operating expenses, and financial analytics.
+ */
+export const propertyFinancialsAPI = {
+  async getMaintenanceRecords(propertyId) {
+    const query = propertyId == null ? '' : `?propertyId=${encodeURIComponent(propertyId)}`;
+    return await request(`/maintenance${query}`);
+  },
+
+  async createMaintenanceRecord(payload, propertyId) {
+    const query = propertyId == null ? '' : `?propertyId=${encodeURIComponent(propertyId)}`;
+    return await request(`/maintenance${query}`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateMaintenanceRecord(id, payload, propertyId) {
+    const query = propertyId == null ? '' : `?propertyId=${encodeURIComponent(propertyId)}`;
+    return await request(`/maintenance/${id}${query}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteMaintenanceRecord(id, propertyId) {
+    const query = propertyId == null ? '' : `?propertyId=${encodeURIComponent(propertyId)}`;
+    return await request(`/maintenance/${id}${query}`, { method: 'DELETE' });
+  },
+
+  async getExpenses(propertyId) {
+    const query = propertyId == null ? '' : `?propertyId=${encodeURIComponent(propertyId)}`;
+    return await request(`/property-expenses${query}`);
+  },
+
+  async createExpense(payload, propertyId) {
+    const query = propertyId == null ? '' : `?propertyId=${encodeURIComponent(propertyId)}`;
+    return await request(`/property-expenses${query}`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateExpense(id, payload, propertyId) {
+    const query = propertyId == null ? '' : `?propertyId=${encodeURIComponent(propertyId)}`;
+    return await request(`/property-expenses/${id}${query}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteExpense(id, propertyId) {
+    const query = propertyId == null ? '' : `?propertyId=${encodeURIComponent(propertyId)}`;
+    return await request(`/property-expenses/${id}${query}`, { method: 'DELETE' });
+  },
+
+  async getAnalytics(from, to, propertyId) {
+    const query = new URLSearchParams();
+    if (from) query.set('from', from);
+    if (to) query.set('to', to);
+    if (propertyId != null) query.set('propertyId', propertyId);
+    return await request(`/property-expenses/analytics?${query.toString()}`);
   },
 };
 

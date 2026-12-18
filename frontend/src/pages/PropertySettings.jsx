@@ -3,23 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import {
   Bell,
   ChevronDown,
-  Building,
-  Building2,
   CheckCircle2,
   Pencil,
-  SlidersHorizontal,
-  DoorClosed,
-  PieChart,
   Info,
   ChevronRight,
-  LayoutGrid,
-  Sliders,
-  Landmark,
-  MessageSquare,
-  Download,
-  Shield,
-  LogOut,
-  User,
   Check,
   X,
   Loader2,
@@ -27,6 +14,8 @@ import {
   Plus,
 } from 'lucide-react';
 import BottomNav from '../components/BottomNav';
+import PropertyHeader from '../components/dashboard/PropertyHeader';
+import { AppIcon, IconTile } from '../components/AppIcons';
 import { usePropertySetup } from '../context/PropertySetupContext';
 import { propertyAPI } from '../services/api';
 
@@ -193,7 +182,7 @@ export default function PropertySettings() {
 
   return (
     <div className="app-viewport">
-      <div className="app-shell" style={{ maxWidth: '520px', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <div className="app-shell dashboard-shell" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         {/* Floating Toast Notification */}
         {toastMessage && (
           <div
@@ -220,82 +209,17 @@ export default function PropertySettings() {
           </div>
         )}
 
-        {/* Top Header */}
-        <header
-          style={{
-            height: '64px',
-            padding: '0 16px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            backgroundColor: '#FFFFFF',
-            borderBottom: '1px solid var(--color-border)',
-            position: 'sticky',
-            top: 0,
-            zIndex: 40,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                backgroundColor: '#0F172A',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#60A5FA',
-                boxShadow: '0 2px 6px rgba(15,23,42,0.15)',
-              }}
-            >
-              <Building2 size={20} />
-            </div>
-
-            <div>
-              <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--color-text-main)', letterSpacing: '-0.01em' }}>
-                RentManager Pro
-              </div>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  color: 'var(--color-interactive)',
-                  letterSpacing: '0.04em',
-                  textTransform: 'uppercase',
-                  marginTop: '1px',
-                }}
-              >
-                <span>🏢 {propertyName}</span>
-                <ChevronDown size={12} strokeWidth={2.5} />
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div style={{ position: 'relative', cursor: 'pointer' }}>
-              <button
-                type="button"
-                className="icon-btn-header"
-                onClick={() => navigate('/bills')}
-                aria-label="Notifications"
-                style={{ width: '36px', height: '36px' }}
-              >
-                <Bell size={19} />
-              </button>
-            </div>
-
-            <div className="user-avatar-circle" title="Owner Profile" style={{ cursor: 'pointer', backgroundColor: '#0F172A', color: '#FFFFFF', width: '34px', height: '34px', fontSize: '13px' }}>
-              {ownerName ? ownerName.charAt(0).toLowerCase() : 'g'}
-            </div>
-          </div>
-        </header>
+        <PropertyHeader
+          propertyName={propertyName}
+          ownerName={ownerName}
+          showContextStrip={false}
+          onSwitchProperty={() => navigate('/properties/select')}
+          onOpenSettings={() => navigate('/more')}
+          onNavigate={(path) => navigate(path)}
+        />
 
         {/* Content Body */}
-        <div className="app-content" style={{ padding: '16px', gap: '14px', flex: 1, paddingBottom: '90px' }}>
+        <div className="app-content" style={{ padding: '16px', gap: '16px', flex: 1, paddingBottom: '96px' }}>
           {loading ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '80px 0', gap: '12px' }}>
               <Loader2 size={36} className="animate-spin" color="var(--color-interactive)" />
@@ -316,7 +240,9 @@ export default function PropertySettings() {
             </div>
           ) : (
             <>
-              {/* Property Identity Card */}
+              <div className="page-two-col">
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', minWidth: 0 }}>
+                  {/* Property Identity Card */}
               <div
                 style={{
                   backgroundColor: '#FFFFFF',
@@ -331,20 +257,7 @@ export default function PropertySettings() {
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                    <div
-                      style={{
-                        width: '42px',
-                        height: '42px',
-                        borderRadius: '12px',
-                        backgroundColor: '#EFF6FF',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--color-interactive)',
-                      }}
-                    >
-                      <Building size={22} />
-                    </div>
+                    <IconTile name="property" tone="brand" boxSize={42} iconSize={22} radius={12} />
 
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -440,7 +353,7 @@ export default function PropertySettings() {
                       cursor: 'pointer',
                     }}
                   >
-                    <SlidersHorizontal size={13} />
+                    <AppIcon name="billingSettings" size={14} color="#FFFFFF" />
                     <span>Edit Property</span>
                   </button>
                 </div>
@@ -462,7 +375,7 @@ export default function PropertySettings() {
                   <div style={{ backgroundColor: '#FFFFFF', border: '1px solid var(--color-border)', borderRadius: '14px', padding: '14px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ fontSize: '12px', color: '#64748B', fontWeight: 600 }}>Total Units</span>
-                      <DoorClosed size={16} color="#64748B" />
+                      <AppIcon name="room" size={18} color="#64748B" />
                     </div>
                     <div className="tabular-nums" style={{ fontSize: '24px', fontWeight: 900, marginTop: '4px', color: '#0F172A' }}>
                       {totalUnits}
@@ -474,7 +387,7 @@ export default function PropertySettings() {
                   <div style={{ backgroundColor: '#FFFFFF', border: '1px solid var(--color-border)', borderRadius: '14px', padding: '14px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ fontSize: '12px', color: '#64748B', fontWeight: 600 }}>Occupancy</span>
-                      <PieChart size={16} color="#16A34A" />
+                      <AppIcon name="occupied" size={18} color="#16A34A" />
                     </div>
                     <div className="tabular-nums" style={{ fontSize: '24px', fontWeight: 900, marginTop: '4px', color: 'var(--color-text-main)' }}>
                       {occupancyPercentage}%{' '}
@@ -504,20 +417,7 @@ export default function PropertySettings() {
                   }}
                 >
                   <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                    <div
-                      style={{
-                        width: '36px',
-                        height: '36px',
-                        borderRadius: '10px',
-                        backgroundColor: '#EFF6FF',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--color-interactive)',
-                      }}
-                    >
-                      <DoorClosed size={18} />
-                    </div>
+                    <IconTile name="vacant" tone="neutral" boxSize={36} iconSize={18} radius={10} />
 
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -708,7 +608,10 @@ export default function PropertySettings() {
                 </div>
               </div>
 
-              {/* SECTION: MANAGEMENT & CONTROLS */}
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', minWidth: 0 }}>
+                  {/* SECTION: MANAGEMENT & CONTROLS */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--color-text-main)', letterSpacing: '0.04em' }}>
                   MANAGEMENT & CONTROLS
@@ -736,9 +639,7 @@ export default function PropertySettings() {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <div style={{ width: '34px', height: '34px', borderRadius: '8px', backgroundColor: '#EFF6FF', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-interactive)' }}>
-                        <LayoutGrid size={17} />
-                      </div>
+                      <IconTile name="room" tone="neutral" boxSize={36} iconSize={18} radius={10} />
                       <div>
                         <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>Manage Rooms & Layout</div>
                         <div style={{ fontSize: '11px', color: '#64748B' }}>{totalUnits} units configured ({floorsText})</div>
@@ -760,9 +661,7 @@ export default function PropertySettings() {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <div style={{ width: '34px', height: '34px', borderRadius: '8px', backgroundColor: '#EFF6FF', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-interactive)' }}>
-                        <Sliders size={17} />
-                      </div>
+                      <IconTile name="billingSettings" tone="neutral" boxSize={36} iconSize={18} radius={10} />
                       <div>
                         <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>Billing & Sub-meter Settings</div>
                         <div style={{ fontSize: '11px', color: '#64748B' }}>Billing cycle: 1st - 5th of each month</div>
@@ -784,9 +683,7 @@ export default function PropertySettings() {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <div style={{ width: '34px', height: '34px', borderRadius: '8px', backgroundColor: '#EFF6FF', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-interactive)' }}>
-                        <Landmark size={17} />
-                      </div>
+                      <IconTile name="paymentAccount" tone="neutral" boxSize={36} iconSize={18} radius={10} />
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>Payment Account Details</span>
@@ -815,9 +712,7 @@ export default function PropertySettings() {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <div style={{ width: '34px', height: '34px', borderRadius: '8px', backgroundColor: '#EFF6FF', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-interactive)' }}>
-                        <MessageSquare size={17} />
-                      </div>
+                      <IconTile name="whatsapp" tone="neutral" boxSize={36} iconSize={18} radius={10} />
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>WhatsApp Automation</span>
@@ -843,9 +738,7 @@ export default function PropertySettings() {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <div style={{ width: '34px', height: '34px', borderRadius: '8px', backgroundColor: '#EFF6FF', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-interactive)' }}>
-                        <Download size={17} />
-                      </div>
+                      <IconTile name="backup" tone="neutral" boxSize={36} iconSize={18} radius={10} />
                       <div>
                         <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>Data Backup & PDF Export</div>
                         <div style={{ fontSize: '11px', color: '#64748B' }}>Download ledger records & tenant police verification</div>
@@ -875,14 +768,14 @@ export default function PropertySettings() {
                       width: '40px',
                       height: '40px',
                       borderRadius: '12px',
-                      backgroundColor: '#0F172A',
+                      backgroundColor: '#172D52',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       color: '#FFFFFF',
                     }}
                   >
-                    <Shield size={20} />
+                    <AppIcon name="security" size={20} color="#FFFFFF" />
                   </div>
                   <div>
                     <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>{ownerName}</div>
@@ -911,15 +804,18 @@ export default function PropertySettings() {
                     navigate('/login');
                   }}
                 >
-                  <LogOut size={13} />
+                  <AppIcon name="logout" size={15} color="#DC2626" />
                   <span>Log Out</span>
                 </button>
+              </div>
+
+                </div>
               </div>
 
               {/* Bottom Security Footer */}
               <div style={{ textAlign: 'center', padding: '6px 0 12px 0' }}>
                 <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B' }}>
-                  RENTMANAGER PRO V2.4.12
+                  VASATIQ • PROPERTY MANAGEMENT PLATFORM
                 </div>
                 <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '1px' }}>
                   Encrypted with Bank-grade 256-bit SSL

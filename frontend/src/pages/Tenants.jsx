@@ -1,26 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Bell,
-  ChevronDown,
-  UserPlus,
-  Search,
-  FileSpreadsheet,
-  Phone,
-  MessageCircle,
-  CreditCard,
-  History,
-  Clock,
-  Zap,
-  DoorClosed,
-  Home,
-  Check,
-  CheckCircle2,
-  AlertCircle,
-  Building2,
-  Trash2,
-} from 'lucide-react';
+import { AppIcon, IconTile } from '../components/AppIcons';
 import BottomNav from '../components/BottomNav';
+import PropertyHeader from '../components/dashboard/PropertyHeader';
+import { VasatiqLoadingState } from '../components/VasatiqLogo';
 import { usePropertySetup } from '../context/PropertySetupContext';
 import { tenantAPI, propertyAPI } from '../services/api';
 
@@ -63,7 +46,10 @@ export default function Tenants() {
         propertyAPI.getProperty().catch(() => null),
       ]);
       setTenantsList(tenants || []);
-      setVacantRooms((rooms || []).filter((r) => r.status === 'VACANT'));
+      const sortedVacant = (rooms || [])
+        .filter((r) => r.status === 'VACANT')
+        .sort((a, b) => String(a.roomNumber || '').localeCompare(String(b.roomNumber || ''), undefined, { numeric: true }));
+      setVacantRooms(sortedVacant);
       if (prop) setPropertyData(prop);
     } catch (err) {
       console.error('Failed to load tenants:', err);
@@ -89,12 +75,8 @@ export default function Tenants() {
       if (!matchesSearch) return false;
 
       const isVacated = isVacatedTenant(tenant);
-      const isDue = !isVacated && (tenant.status === 'DUE' || (tenant.currentBalance && tenant.currentBalance > 0));
-      const isAdvance = !isVacated && (tenant.status === 'ADVANCE' || (tenant.currentBalance && tenant.currentBalance < 0));
 
       if (activeFilter === 'ACTIVE') return !isVacated;
-      if (activeFilter === 'PAYMENT DUE') return isDue;
-      if (activeFilter === 'ADVANCE') return isAdvance;
       if (activeFilter === 'VACATED') return isVacated;
       if (activeFilter === 'ALL') return true;
       return true;
@@ -102,126 +84,47 @@ export default function Tenants() {
   }, [tenantsList, searchQuery, activeFilter]);
 
   const activeCount = tenantsList.filter((t) => !isVacatedTenant(t)).length;
-  const dueCount = tenantsList.filter((t) => !isVacatedTenant(t) && (t.status === 'DUE' || (t.currentBalance && t.currentBalance > 0))).length;
-  const advanceCount = tenantsList.filter((t) => !isVacatedTenant(t) && (t.status === 'ADVANCE' || (t.currentBalance && t.currentBalance < 0))).length;
   const vacatedCount = tenantsList.filter((t) => isVacatedTenant(t)).length;
+
+  const filteredVacantRooms = useMemo(() => {
+    const query = searchQuery.toLowerCase().trim();
+    if (!query) return vacantRooms;
+    return vacantRooms.filter((r) => {
+      const rNum = String(r.roomNumber || '').toLowerCase();
+      const rFloor = String(r.floor || '').toLowerCase();
+      const rType = String(r.type || '').toLowerCase();
+      return rNum.includes(query) || rFloor.includes(query) || rType.includes(query);
+    });
+  }, [vacantRooms, searchQuery]);
+
+  const activeSectionTitle =
+    activeFilter === 'ACTIVE'
+      ? 'ACTIVE TENANTS'
+      : activeFilter === 'VACATED'
+      ? 'EX-TENANTS'
+      : 'ALL TENANTS';
+
+  const showOnboardSection =
+    filteredVacantRooms.length > 0 &&
+    (activeFilter === 'ACTIVE' || activeFilter === 'ALL' || searchQuery.trim() !== '');
 
   const displayPropertyName =
     propertyData?.propertyName || setupPropName || 'My Property';
 
-  // Calculate real ledger summary strictly for occupied active tenants
-  const ledgerSummary = useMemo(() => {
-    const activeTenants = tenantsList.filter((t) => !isVacatedTenant(t));
-    if (activeTenants.length === 0) {
-      return { totalDue: 0, totalCollected: 0, pending: 0, pct: 0 };
-    }
-    const totalDue = activeTenants.reduce((acc, t) => acc + (t.monthlyRent || 0), 0);
-    const pending = activeTenants.reduce((acc, t) => acc + (t.currentBalance && t.currentBalance > 0 ? t.currentBalance : 0), 0);
-    const totalCollected = Math.max(0, totalDue - pending);
-    const pct = totalDue > 0 ? Math.round((totalCollected / totalDue) * 100) : 0;
-    return { totalDue, totalCollected, pending, pct };
-  }, [tenantsList]);
-
   return (
     <div className="app-viewport">
-      <div className="app-shell" style={{ maxWidth: '520px', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-        {/* Top Header */}
-        <header
-          style={{
-            height: '64px',
-            padding: '0 16px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            backgroundColor: '#FFFFFF',
-            borderBottom: '1px solid var(--color-border)',
-            position: 'sticky',
-            top: 0,
-            zIndex: 40,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                backgroundColor: '#0F172A',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#60A5FA',
-                boxShadow: '0 2px 6px rgba(15,23,42,0.15)',
-              }}
-            >
-              <Building2 size={20} />
-            </div>
-
-            <div>
-              <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--color-text-main)', letterSpacing: '-0.01em' }}>
-                RentManager Pro
-              </div>
-              <div
-                onClick={() => navigate('/more')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  color: 'var(--color-interactive)',
-                  letterSpacing: '0.04em',
-                  textTransform: 'uppercase',
-                  cursor: 'pointer',
-                  marginTop: '1px',
-                }}
-              >
-                <span>🏢 {displayPropertyName}</span>
-                <ChevronDown size={12} strokeWidth={2.5} />
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div style={{ position: 'relative', cursor: 'pointer' }}>
-              <button
-                type="button"
-                className="icon-btn-header"
-                onClick={() => navigate('/bills')}
-                aria-label="Notifications"
-                style={{ width: '36px', height: '36px' }}
-              >
-                <Bell size={19} />
-              </button>
-              {dueCount > 0 && (
-                <span
-                  style={{
-                    position: 'absolute',
-                    top: '6px',
-                    right: '6px',
-                    width: '8px',
-                    height: '8px',
-                    borderRadius: '50%',
-                    backgroundColor: '#DC2626',
-                    border: '2px solid #FFFFFF',
-                  }}
-                />
-              )}
-            </div>
-
-            <div
-              className="user-avatar-circle"
-              title={`${owner?.fullName || 'Owner Account'}`}
-              onClick={() => navigate('/more')}
-              style={{ cursor: 'pointer' }}
-            >
-              {owner?.fullName ? owner.fullName.charAt(0).toLowerCase() : 'g'}
-            </div>
-          </div>
-        </header>
+      <div className="app-shell dashboard-shell" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <PropertyHeader
+          propertyName={displayPropertyName}
+          ownerName={owner?.fullName}
+          showContextStrip={false}
+          onSwitchProperty={() => navigate('/properties/select')}
+          onOpenSettings={() => navigate('/more')}
+          onNavigate={(path) => navigate(path)}
+        />
 
         {/* Content Body */}
-        <div className="app-content" style={{ padding: '16px', gap: '14px', flex: 1, paddingBottom: '24px' }}>
+        <div className="app-content" style={{ padding: '16px', gap: '14px', flex: 1, paddingBottom: '96px' }}>
           {/* Title Row with Badge & Add Tenant Button */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -257,7 +160,7 @@ export default function Tenants() {
                 cursor: 'pointer',
               }}
             >
-              <UserPlus size={15} />
+              <AppIcon name="onboarding" size={18} color="#FFFFFF" />
               <span>Add Tenant</span>
             </button>
           </div>
@@ -276,7 +179,7 @@ export default function Tenants() {
               boxShadow: 'var(--shadow-subtle)',
             }}
           >
-            <Search size={18} color="#94A3B8" />
+            <AppIcon name="search" size={18} color="#94A3B8" />
             <input
               type="text"
               placeholder="Search tenant by name, mobile, or room..."
@@ -302,20 +205,6 @@ export default function Tenants() {
             >
               ACTIVE ({activeCount})
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveFilter('PAYMENT DUE')}
-              className={`filter-tab ${activeFilter === 'PAYMENT DUE' ? 'active' : ''}`}
-            >
-              PAYMENT DUE ({dueCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveFilter('ADVANCE')}
-              className={`filter-tab ${activeFilter === 'ADVANCE' ? 'active' : ''}`}
-            >
-              ADVANCE ({advanceCount})
-            </button>
             {vacatedCount > 0 && (
               <button
                 type="button"
@@ -334,110 +223,15 @@ export default function Tenants() {
             </button>
           </div>
 
-          {/* Monthly Rent Ledger Summary Card */}
-          <div
-            style={{
-              backgroundColor: '#FFFFFF',
-              border: '1px solid var(--color-border)',
-              borderRadius: '16px',
-              padding: '14px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '12px',
-              boxShadow: 'var(--shadow-subtle)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <FileSpreadsheet size={16} color="var(--color-interactive)" />
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 800,
-                    letterSpacing: '0.04em',
-                    color: 'var(--color-text-main)',
-                  }}
-                >
-                  MONTHLY RENT LEDGER
-                </span>
-              </div>
-              <span
-                style={{
-                  fontSize: '11.5px',
-                  fontWeight: 700,
-                  color: 'var(--color-interactive)',
-                }}
-              >
-                {ledgerSummary.pct}% Collected
-              </span>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-              <div
-                style={{
-                  backgroundColor: '#EFF6FF',
-                  borderRadius: '10px',
-                  padding: '8px 10px',
-                  textAlign: 'center',
-                }}
-              >
-                <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 500 }}>Rent Total</div>
-                <div
-                  className="tabular-nums"
-                  style={{ fontSize: '14.5px', fontWeight: 800, color: 'var(--color-text-main)', marginTop: '2px' }}
-                >
-                  ₹{Number(ledgerSummary.totalDue).toLocaleString('en-IN')}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  backgroundColor: '#DCFCE7',
-                  borderRadius: '10px',
-                  padding: '8px 10px',
-                  textAlign: 'center',
-                }}
-              >
-                <div style={{ fontSize: '11px', color: '#166534', fontWeight: 500 }}>Collected</div>
-                <div
-                  className="tabular-nums"
-                  style={{ fontSize: '14.5px', fontWeight: 800, color: '#16A34A', marginTop: '2px' }}
-                >
-                  ₹{Number(ledgerSummary.totalCollected).toLocaleString('en-IN')}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  backgroundColor: '#FEE2E2',
-                  borderRadius: '10px',
-                  padding: '8px 10px',
-                  textAlign: 'center',
-                }}
-              >
-                <div style={{ fontSize: '11px', color: '#991B1B', fontWeight: 500 }}>Pending</div>
-                <div
-                  className="tabular-nums"
-                  style={{ fontSize: '14.5px', fontWeight: 800, color: '#DC2626', marginTop: '2px' }}
-                >
-                  ₹{Number(ledgerSummary.pending).toLocaleString('en-IN')}
-                </div>
-              </div>
-            </div>
-          </div>
-
           {/* Loading Indicator */}
           {loading && (
-            <div style={{ padding: '30px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-              <div style={{ width: '28px', height: '28px', border: '3px solid #E2E8F0', borderTopColor: 'var(--color-interactive)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-              <span style={{ fontSize: '13px', color: '#64748B', fontWeight: 600 }}>Loading tenants...</span>
-            </div>
+            <VasatiqLoadingState message="Loading tenants..." />
           )}
 
           {/* Error Message */}
           {error && (
             <div style={{ backgroundColor: '#FEE2E2', border: '1px solid #FECACA', borderRadius: '12px', padding: '12px 14px', color: '#DC2626', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <AlertCircle size={18} style={{ flexShrink: 0 }} />
+              <AppIcon name="overdue" size={18} color="#DC2626" style={{ flexShrink: 0 }} />
               <span>{error}</span>
             </div>
           )}
@@ -461,20 +255,7 @@ export default function Tenants() {
                     boxShadow: 'var(--shadow-subtle)',
                   }}
                 >
-                  <div
-                    style={{
-                      width: '54px',
-                      height: '54px',
-                      borderRadius: '50%',
-                      backgroundColor: '#EFF6FF',
-                      color: 'var(--color-interactive)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <UserPlus size={26} />
-                  </div>
+                  <IconTile name="onboarding" tone="active" boxSize={52} iconSize={22} radius={16} />
                   <div>
                     <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--color-text-main)' }}>
                       No tenants yet
@@ -507,85 +288,114 @@ export default function Tenants() {
                       marginTop: '4px',
                     }}
                   >
-                    <UserPlus size={16} />
+                    <AppIcon name="onboarding" size={18} color="#FFFFFF" />
                     <span>Add Your First Tenant</span>
                   </button>
                 </div>
               ) : filteredTenants.length === 0 ? (
-                <div
-                  style={{
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: '16px',
-                    padding: '28px 20px',
-                    textAlign: 'center',
-                    color: '#64748B',
-                    fontSize: '13.5px',
-                  }}
-                >
-                  No tenants match your search criteria.
-                </div>
+                !showOnboardSection ? (
+                  <div
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: '16px',
+                      padding: '28px 20px',
+                      textAlign: 'center',
+                      color: '#64748B',
+                      fontSize: '13.5px',
+                    }}
+                  >
+                    No tenants match your search criteria.
+                  </div>
+                ) : null
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {filteredTenants.map((tenant) => {
-                    const isDue = tenant.status === 'DUE' || (tenant.currentBalance && tenant.currentBalance > 0);
-                    const isVacated = isVacatedTenant(tenant);
-                    const displayName = tenant.name || tenant.fullName || 'Tenant';
-                    const displayRoom = tenant.roomNumber || tenant.unitNumber || '-';
-                    const displayFloor = tenant.floor || 'Ground Fl';
-                    const initials = tenant.initials || displayName.slice(0, 2).toUpperCase() || 'TN';
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 2px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      <span
+                        style={{
+                          width: '8px',
+                          height: '8px',
+                          borderRadius: '50%',
+                          backgroundColor: activeFilter === 'VACATED' ? '#94A3B8' : '#16A34A',
+                        }}
+                      />
+                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#334155', letterSpacing: '0.05em' }}>
+                        {activeSectionTitle}
+                      </span>
+                      <span
+                        style={{
+                          backgroundColor: '#EFF6FF',
+                          color: 'var(--color-interactive)',
+                          border: '1px solid #DBEAFE',
+                          borderRadius: '9999px',
+                          padding: '1px 8px',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                        }}
+                      >
+                        {filteredTenants.length}
+                      </span>
+                    </div>
+                  </div>
 
-                    return (
-                      <div key={tenant.id} className="tenant-card">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                          <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                            <div
-                              className="tenant-avatar"
-                              style={{ backgroundColor: tenant.avatarBg || '#DBEAFE', color: tenant.avatarColor || '#1E40AF' }}
-                            >
-                              {initials}
-                              {isDue && (
-                                <div className="tenant-avatar-badge" style={{ backgroundColor: '#DC2626' }}>
-                                  <span style={{ fontSize: '9px', color: '#FFFFFF', fontWeight: 800 }}>!</span>
-                                </div>
-                              )}
-                            </div>
+                  <div className="page-cards-grid">
+                    {filteredTenants.map((tenant) => {
+                      const isVacated = isVacatedTenant(tenant);
+                      const displayName = tenant.name || tenant.fullName || 'Tenant';
+                      const displayRoom = tenant.roomNumber || tenant.unitNumber || '-';
+                      const displayFloor = tenant.floor || 'Ground Fl';
+                      const initials = tenant.initials || displayName.slice(0, 2).toUpperCase() || 'TN';
 
-                            <div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <span style={{ fontSize: '16px', fontWeight: 800 }}>{displayName}</span>
-                                <span
-                                  style={{
-                                    backgroundColor: isDue ? '#FEE2E2' : '#DCFCE7',
-                                    color: isDue ? '#DC2626' : '#166534',
-                                    borderRadius: '4px',
-                                    padding: '1px 5px',
-                                    fontSize: '10px',
-                                    fontWeight: 800,
-                                  }}
-                                >
-                                  {isDue ? 'DUE' : (tenant.status || 'ACTIVE')}
-                                </span>
-                              </div>
-                              <div style={{ fontSize: '12px', color: '#64748B', marginTop: '1px' }}>
-                                Room {displayRoom} • {displayFloor}
-                              </div>
-                            </div>
-                          </div>
-
-                          <span
-                            style={{
-                              backgroundColor: isDue ? '#FEE2E2' : '#EFF6FF',
-                              color: isDue ? '#DC2626' : 'var(--color-interactive)',
-                              borderRadius: '9999px',
-                              padding: '3px 8px',
-                              fontSize: '11px',
-                              fontWeight: 700,
-                            }}
+                      return (
+                        <div key={tenant.id} className="tenant-card">
+                          <div
+                            onClick={() => navigate(`/tenants/${encodeURIComponent(tenant.tenantId || tenant.id)}`)}
+                            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', cursor: 'pointer' }}
                           >
-                            {tenant.agreementStatus || 'Active Agreement'}
-                          </span>
-                        </div>
+                            <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                              <div
+                                className="tenant-avatar"
+                                style={{ backgroundColor: tenant.avatarBg || '#DBEAFE', color: tenant.avatarColor || '#1E40AF' }}
+                              >
+                                {initials}
+                              </div>
+
+                              <div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                  <span style={{ fontSize: '16px', fontWeight: 800 }}>{displayName}</span>
+                                  <span
+                                    style={{
+                                      backgroundColor: isVacated ? '#F1F5F9' : '#DCFCE7',
+                                      color: isVacated ? '#475569' : '#166534',
+                                      borderRadius: '4px',
+                                      padding: '1px 5px',
+                                      fontSize: '10px',
+                                      fontWeight: 800,
+                                    }}
+                                  >
+                                    {isVacated ? 'VACATED' : 'ACTIVE'}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: '12px', color: '#64748B', marginTop: '1px' }}>
+                                  Room {displayRoom} • {displayFloor}
+                                </div>
+                              </div>
+                            </div>
+
+                            <span
+                              style={{
+                                backgroundColor: isVacated ? '#F1F5F9' : '#EFF6FF',
+                                color: isVacated ? '#64748B' : 'var(--color-interactive)',
+                                borderRadius: '9999px',
+                                padding: '3px 8px',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                              }}
+                            >
+                              {isVacated ? 'Vacated' : (tenant.agreementStatus || 'Active Agreement')}
+                            </span>
+                          </div>
 
                         <div
                           style={{
@@ -599,7 +409,7 @@ export default function Tenants() {
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <Phone size={12} />
+                            <AppIcon name="contact" size={15} color="#64748B" />
                             <span>{tenant.mobile || '-'}</span>
                           </div>
                           <div>Joined: {tenant.joinedDate || 'Recently'}</div>
@@ -613,28 +423,15 @@ export default function Tenants() {
                         )}
 
                         <div style={{ display: 'flex', gap: '8px' }}>
-                          {tenant.mobile && (
-                            <>
-                              <a
-                                href={`tel:${tenant.mobile.replace(/\s+/g, '')}`}
-                                className="tenant-btn-sm tenant-btn-light"
-                                style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px', flex: 1 }}
-                              >
-                                <Phone size={14} />
-                                <span>Call</span>
-                              </a>
-                              <a
-                                href={`https://wa.me/${tenant.mobile.replace(/[^0-9]/g, '')}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="tenant-btn-sm tenant-btn-whatsapp"
-                                style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px', flex: 1 }}
-                              >
-                                <MessageCircle size={14} />
-                                <span>WhatsApp</span>
-                              </a>
-                            </>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/tenants/${encodeURIComponent(tenant.tenantId || tenant.id)}`)}
+                            className="tenant-btn-sm tenant-btn-light"
+                            style={{ flex: 1 }}
+                          >
+                            <AppIcon name="tenantProfile" size={16} color="#64748B" />
+                            <span>Profile</span>
+                          </button>
                           {!isVacated && displayRoom !== '-' && (
                             <button
                               type="button"
@@ -642,7 +439,7 @@ export default function Tenants() {
                               className="tenant-btn-sm tenant-btn-light"
                               style={{ flex: 1 }}
                             >
-                              <DoorClosed size={14} />
+                              <AppIcon name="room" size={16} color="#64748B" />
                               <span>Room</span>
                             </button>
                           )}
@@ -668,100 +465,153 @@ export default function Tenants() {
                               }}
                               title="Delete Ex-Tenant Record"
                             >
-                              <Trash2 size={13} color="#DC2626" />
+                              <AppIcon name="delete" size={16} color="#DC2626" />
                               <span>Delete</span>
                             </button>
                           )}
                         </div>
-                      </div>
-                    );
-                  })}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </>
           )}
 
-          {/* Vacant Room Section: Dynamically shows first vacant room if one exists */}
-          {vacantRooms.length > 0 && (
+          {/* Onboard Tenant Section (Bottom): Shows ALL Vacant Rooms cleanly */}
+          {!loading && showOnboardSection && (
             <div
               style={{
-                backgroundColor: '#FFFFFF',
-                border: '1px solid #DBEAFE',
-                borderRadius: '16px',
-                padding: '16px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '12px',
-                boxShadow: 'var(--shadow-subtle)',
+                gap: '10px',
+                borderTop: '1px solid #E2E8F0',
+                paddingTop: '14px',
+                marginTop: '4px',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                  <div
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '0 2px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                  <span
                     style={{
-                      width: '38px',
-                      height: '38px',
-                      borderRadius: '10px',
-                      backgroundColor: '#EFF6FF',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: 'var(--color-interactive)',
-                      flexShrink: 0,
+                      width: '8px',
+                      height: '8px',
+                      borderRadius: '50%',
+                      backgroundColor: '#D97706',
+                    }}
+                  />
+                  <span style={{ fontSize: '12px', fontWeight: 800, color: '#334155', letterSpacing: '0.05em' }}>
+                    ONBOARD TENANT
+                  </span>
+                  <span
+                    style={{
+                      backgroundColor: '#FEF3C7',
+                      color: '#B45309',
+                      border: '1px solid #FDE68A',
+                      borderRadius: '9999px',
+                      padding: '1px 8px',
+                      fontSize: '11px',
+                      fontWeight: 800,
                     }}
                   >
-                    <DoorClosed size={20} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '14.5px', fontWeight: 800, color: 'var(--color-text-main)' }}>
-                      Room {vacantRooms[0].roomNumber} is currently VACANT
-                    </div>
-                    <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
-                      {vacantRooms[0].type || 'Single'} • {vacantRooms[0].floor || 'Ground Floor'}
-                    </div>
-                    <div style={{ fontSize: '12px', color: '#64748B' }}>
-                      Expected ₹{Number(vacantRooms[0].monthlyRent || 0).toLocaleString('en-IN')}/mo
-                    </div>
-                  </div>
+                    {filteredVacantRooms.length} Vacant {filteredVacantRooms.length === 1 ? 'Room' : 'Rooms'}
+                  </span>
                 </div>
-
-                <span
-                  style={{
-                    backgroundColor: '#EFF6FF',
-                    color: 'var(--color-interactive)',
-                    borderRadius: '9999px',
-                    padding: '3px 8px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                  }}
-                >
-                  UNRENTED
+                <span style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 600 }}>
+                  Ready for new tenant move-in
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => navigate(`/tenants/new?room=${vacantRooms[0].roomNumber}`)}
-                style={{
-                  width: '100%',
-                  height: '46px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--color-primary)',
-                  color: '#FFFFFF',
-                  border: 'none',
-                  fontWeight: 700,
-                  fontSize: '14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px',
-                  cursor: 'pointer',
-                  marginTop: '4px',
-                }}
-              >
-                <Home size={16} />
-                <span>Onboard Tenant to Room {vacantRooms[0].roomNumber}</span>
-              </button>
+              <div className="page-cards-grid">
+                {filteredVacantRooms.map((vRoom) => (
+                  <div
+                    key={vRoom.id || vRoom.roomNumber}
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '16px',
+                      padding: '16px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      boxShadow: 'var(--shadow-subtle)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+                      <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                        <IconTile name="vacant" tone="warning" boxSize={40} iconSize={20} radius={10} />
+                        <div>
+                          <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--color-text-main)' }}>
+                            Room {vRoom.roomNumber}
+                          </div>
+                          <div style={{ fontSize: '12px', color: '#64748B', marginTop: '1px' }}>
+                            {vRoom.type || 'Single'} • {vRoom.floor || 'Ground Floor'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <span
+                        style={{
+                          backgroundColor: '#FEF3C7',
+                          color: '#B45309',
+                          border: '1px solid #FDE68A',
+                          borderRadius: '9999px',
+                          padding: '3px 8px',
+                          fontSize: '10.5px',
+                          fontWeight: 800,
+                          letterSpacing: '0.03em',
+                        }}
+                      >
+                        VACANT
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        backgroundColor: '#F8FAFC',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: '10px',
+                        padding: '8px 12px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        fontSize: '12px',
+                      }}
+                    >
+                      <span style={{ color: '#64748B', fontWeight: 600 }}>Expected Rent</span>
+                      <span className="tabular-nums" style={{ fontWeight: 800, color: '#0F172A' }}>
+                        ₹{Number(vRoom.monthlyRent || 0).toLocaleString('en-IN')}/mo
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/tenants/new?room=${encodeURIComponent(vRoom.roomNumber)}`)}
+                      style={{
+                        width: '100%',
+                        height: '42px',
+                        borderRadius: '10px',
+                        backgroundColor: 'var(--color-interactive)',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        fontWeight: 700,
+                        fontSize: '13.5px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '7px',
+                        cursor: 'pointer',
+                        boxShadow: '0 2px 6px rgba(29, 78, 216, 0.22)',
+                      }}
+                    >
+                      <AppIcon name="onboarding" size={18} color="#FFFFFF" />
+                      <span>Onboard to Room {vRoom.roomNumber}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

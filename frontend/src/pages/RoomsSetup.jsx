@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Boxes,
   Minus,
@@ -20,6 +20,8 @@ import { usePropertySetup } from '../context/PropertySetupContext';
 
 export default function RoomsSetup() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isPropertySwitch = location.state?.propertySetupFlow === 'switch';
   const {
     roomCount,
     setRoomCount,
@@ -34,6 +36,10 @@ export default function RoomsSetup() {
   // Editable room count input state
   const [inputVal, setInputVal] = useState(String(roomCount));
   const [roomLimitMessage, setRoomLimitMessage] = useState('');
+  const navigateSetup = (path) => navigate(path, {
+    state: isPropertySwitch ? { propertySetupFlow: 'switch' } : undefined,
+  });
+  const exitSetup = () => navigate(isPropertySwitch ? '/properties/select' : '/login');
 
   useEffect(() => {
     setInputVal(String(roomCount));
@@ -115,8 +121,9 @@ export default function RoomsSetup() {
   return (
     <AuthLayout
       title="Property Setup"
-      onBack={() => navigate('/setup/property')}
-      onClose={() => navigate('/login')}
+      onBack={() => navigateSetup('/setup/property')}
+      onClose={exitSetup}
+      onUserClick={exitSetup}
     >
       <div className="app-content" style={{ paddingTop: '4px' }}>
         {/* Stepper */}
@@ -480,7 +487,7 @@ export default function RoomsSetup() {
         <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <Button
             variant="primary"
-            onClick={() => navigate('/setup/pricing')}
+            onClick={() => navigateSetup('/setup/pricing')}
             icon={<ArrowRight size={18} strokeWidth={2.4} />}
           >
             Continue to Pricing
@@ -488,7 +495,7 @@ export default function RoomsSetup() {
 
           <button
             type="button"
-            onClick={() => navigate('/setup/property')}
+            onClick={() => navigateSetup('/setup/property')}
             className="link-btn"
             style={{ fontSize: '13.5px' }}
           >

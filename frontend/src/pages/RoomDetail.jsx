@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   X,
@@ -28,25 +28,74 @@ import {
 } from 'lucide-react';
 import { usePropertySetup } from '../context/PropertySetupContext';
 import { propertyAPI, tenantAPI } from '../services/api';
+import { formatBillingPeriodLabel } from '../utils/dateUtils';
+
+const CURRENT_YEAR = new Date().getFullYear();
+const MONTH_ORDER = [
+  'jan', 'feb', 'mar', 'apr', 'may', 'jun',
+  'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
+];
+
+const extractOrderedMonths = (text = '') => {
+  const matches = String(text)
+    .toLowerCase()
+    .match(/(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)/g);
+  if (!matches) return [];
+  return matches
+    .map((m) => MONTH_ORDER.indexOf(m.slice(0, 3)))
+    .filter((idx) => idx >= 0);
+};
+
+const resolveBillingCycleYear = (bill) => {
+  if (!bill) return CURRENT_YEAR;
+  const label = String(bill.billingPeriod || bill.name || '').trim();
+  const years = (label.match(/(?:19|20)\d{2}/g) || []).map(Number);
+  const months = extractOrderedMonths(label);
+
+  if (years.length >= 2) {
+    // e.g. "Dec 2026 - Jan 2027" -> billing year is the cycle start year (2026)
+    return years[0];
+  }
+  if (years.length === 1) {
+    // e.g. "06 Dec – 06 Jan 2027" or "December-January 2027" crosses Dec -> Jan
+    if (months.length >= 2 && months[0] > months[months.length - 1]) {
+      return years[0] - 1;
+    }
+    return years[0];
+  }
+
+  const candidates = [bill.billingMonth, bill.dueDate, bill.paymentDate, bill.createdAt];
+  for (const c of candidates) {
+    if (!c) continue;
+    const m = String(c).match(/(?:19|20)\d{2}/);
+    if (m) return Number(m[0]);
+  }
+  return CURRENT_YEAR;
+};
 
 export default function RoomDetail() {
   const navigate = useNavigate();
   const { roomId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { propertyName } = usePropertySetup();
 
   const [roomData, setRoomData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [showBillingHistory, setShowBillingHistory] = useState(false);
-  const [isEditingHistory, setIsEditingHistory] = useState(false);
+  const historyModeParam = searchParams.get('history');
+  const showBillingHistory = historyModeParam === 'view' || historyModeParam === 'edit';
+  const isEditingHistory = historyModeParam === 'edit';
+  const [selectedHistoryYear, setSelectedHistoryYear] = useState(null);
   const [historyFormRecords, setHistoryFormRecords] = useState([]);
+  const [historyOpeningType, setHistoryOpeningType] = useState('NONE');
+  const [historyOpeningAmount, setHistoryOpeningAmount] = useState('');
   const [savingHistory, setSavingHistory] = useState(false);
   const [historyToast, setHistoryToast] = useState('');
 
   // Dropdown menu & Edit Room states
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showTenantMenu, setShowTenantMenu] = useState(false);
-  const [historyViewMode, setHistoryViewMode] = useState('table');
+  const [historyViewMode, setHistoryViewMode] = useState('cards');
   const [showEditRoomModal, setShowEditRoomModal] = useState(false);
   const [editRoomNumber, setEditRoomNumber] = useState('');
   const [editMonthlyRent, setEditMonthlyRent] = useState('');
@@ -192,35 +241,216 @@ export default function RoomDetail() {
     setTimeout(() => setHistoryToast(''), 3000);
   };
 
-  const openHistoryEditor = () => {
+  const computeEditableHistoryRows = (records = [], openingType = 'NONE', openingAmt = '') => {
+    const cleanOpening = Number(openingAmt || 0);
+    let runningDue = openingType === 'DUE' && cleanOpening > 0 ? cleanOpening : 0;
+    let runningAdvance = openingType === 'ADVANCE' && cleanOpening > 0 ? cleanOpening : 0;
+
+    return records.map((r, i) => {
+      const prev = r.prevReading !== '' && r.prevReading !== null && r.prevReading !== undefined ? Number(r.prevReading) : null;
+      const curr = r.currReading !== '' && r.currReading !== null && r.currReading !== undefined ? Number(r.currReading) : null;
+      const units = prev !== null && curr !== null ? Math.max(0, curr - prev) : 0;
+      const rent = Number(r.monthlyRent || 0);
+      const rate = Number(r.electricityRate || 0);
+      const elec = Math.round(units * rate);
+      const totalBill = rent + elec;
+
+      const prevDue = runningDue;
+      const prevAdv = runningAdvance;
+      const prevBalanceText = prevDue > 0
+        ? `+₹${prevDue.toLocaleString('en-IN')} Due`
+        : prevAdv > 0
+        ? `-₹${prevAdv.toLocaleString('en-IN')} Advance`
+        : 'None';
+
+      const amountPayable = Math.max(0, totalBill + prevDue - prevAdv);
+      const hasReceived = r.amountReceived !== '' && r.amountReceived !== null && r.amountReceived !== undefined;
+      const amountReceived = hasReceived ? Number(r.amountReceived) : null;
+
+      let closingDue = 0;
+      let closingAdvance = 0;
+      let status = r.isDiaryRecord ? 'SETTLED' : 'PAID';
+      let closingText = r.isDiaryRecord ? 'Diary Settled' : '₹0 Settled';
+      let closingStatus = r.isDiaryRecord ? 'DIARY_SETTLED' : 'SETTLED';
+      let closingColor = '#166534';
+      let closingBg = '#DCFCE7';
+
+      if (r.isDiaryRecord && (r.closingMode === 'DIARY_SETTLED' || r.isCombinedCovered)) {
+        closingDue = 0;
+        closingAdvance = 0;
+        runningDue = 0;
+        runningAdvance = 0;
+        status = 'SETTLED';
+        closingText = 'Diary Settled';
+        closingStatus = 'DIARY_SETTLED';
+        closingColor = '#166534';
+        closingBg = '#DCFCE7';
+      } else if (!hasReceived) {
+        closingDue = amountPayable;
+        closingAdvance = 0;
+        runningDue = amountPayable;
+        runningAdvance = 0;
+        status = amountPayable > 0 ? 'DUE' : (r.isDiaryRecord ? 'SETTLED' : 'PAID');
+        closingText = amountPayable > 0 ? `₹${amountPayable.toLocaleString('en-IN')} Due` : (r.isDiaryRecord ? 'Diary Settled' : '₹0 Settled');
+        closingStatus = amountPayable > 0 ? 'DUE' : (r.isDiaryRecord ? 'DIARY_SETTLED' : 'SETTLED');
+        closingColor = amountPayable > 0 ? '#991B1B' : '#166534';
+        closingBg = amountPayable > 0 ? '#FEE2E2' : '#DCFCE7';
+      } else {
+        const diff = amountReceived - (totalBill + prevDue - prevAdv);
+        if (diff < 0) {
+          closingDue = Math.abs(diff);
+          closingAdvance = 0;
+          runningDue = closingDue;
+          runningAdvance = 0;
+          status = 'DUE';
+          closingText = `₹${closingDue.toLocaleString('en-IN')} Due`;
+          closingStatus = 'DUE';
+          closingColor = '#991B1B';
+          closingBg = '#FEE2E2';
+        } else if (diff > 0) {
+          closingDue = 0;
+          closingAdvance = diff;
+          runningDue = 0;
+          runningAdvance = diff;
+          status = 'ADVANCE';
+          closingText = `₹${closingAdvance.toLocaleString('en-IN')} Advance`;
+          closingStatus = 'ADVANCE';
+          closingColor = '#1D4ED8';
+          closingBg = '#EFF6FF';
+        } else {
+          closingDue = 0;
+          closingAdvance = 0;
+          runningDue = 0;
+          runningAdvance = 0;
+          status = r.isDiaryRecord ? 'SETTLED' : 'PAID';
+          closingText = r.isDiaryRecord ? 'Diary Settled' : '₹0 Settled';
+          closingStatus = r.isDiaryRecord ? 'DIARY_SETTLED' : 'SETTLED';
+          closingColor = '#166534';
+          closingBg = '#DCFCE7';
+        }
+      }
+
+      return {
+        ...r,
+        index: i,
+        prev,
+        curr,
+        units,
+        rent,
+        rate,
+        elec,
+        totalBill,
+        prevDue,
+        prevAdv,
+        prevBalanceText,
+        amountPayable,
+        hasReceived,
+        amountReceived,
+        closingDue,
+        closingAdvance,
+        balance: closingDue > 0 ? -closingDue : closingAdvance,
+        status,
+        closingText,
+        closingStatus,
+        closingColor,
+        closingBg,
+      };
+    });
+  };
+
+  const resolveCoveredByLabel = (bill, idx, arr, totalBill, isDiaryRecord, hasDirectRec) => {
+    if (hasDirectRec) return '';
+    const rawCov = bill.paymentCoveredBy && String(bill.paymentCoveredBy).trim() !== '' ? String(bill.paymentCoveredBy).trim() : '';
+    if (rawCov && rawCov.toLowerCase() !== 'combined payment') return rawCov;
+    if (isDiaryRecord && idx + 1 < arr.length) {
+      const nextB = arr[idx + 1];
+      const nextRec = nextB.amountReceived !== null && nextB.amountReceived !== undefined && nextB.amountReceived !== '' ? Number(nextB.amountReceived) : 0;
+      const nextTot = nextB.totalBill !== null && nextB.totalBill !== undefined
+        ? Number(nextB.totalBill)
+        : (Number(nextB.monthlyRent || 0) + Number(nextB.electricityAmount || 0));
+      if (nextRec >= totalBill + nextTot - 150) {
+        const nDate = nextB.paymentDate && nextB.paymentDate !== 'Not recorded' && nextB.paymentDate !== 'Historical Record' ? String(nextB.paymentDate).trim() : '';
+        return nDate
+          ? `${nDate} (₹${nextRec.toLocaleString('en-IN')})`
+          : formatBillingPeriodLabel(nextB.billingPeriod || nextB.name || 'Next Month', nextB.billingMonth);
+      }
+    }
+    return rawCov;
+  };
+
+  const loadHistoryEditorState = () => {
     const defaultRent = Number(roomData?.monthlyRent || 5000);
     const defaultRate = Number(roomData?.electricityRate || 9);
 
     const rawBills = roomData?.bills || [];
-    // Filter out trailing unbilled diary notes with no payment and no date
+    // Filter out trailing unbilled diary notes with no payment, no covered ref, and no date
     const sourceBills = rawBills.filter((bill, idx, arr) => {
       const isTrailing = idx === arr.length - 1;
       const hasReceived = bill.amountReceived !== null && bill.amountReceived !== undefined && Number(bill.amountReceived) > 0;
       const hasDate = bill.paymentDate && String(bill.paymentDate).trim() !== '' && bill.paymentDate !== 'Not recorded' && bill.paymentDate !== 'Historical Record';
+      const hasCovered = Boolean(bill.paymentCoveredBy && String(bill.paymentCoveredBy).trim() !== '');
       const isHistorical = Boolean(bill.invoiceNumber && String(bill.invoiceNumber).startsWith('HIST-'));
-      if (isTrailing && isHistorical && !hasReceived && !hasDate) return false;
+      if (isTrailing && isHistorical && !hasReceived && !hasDate && !hasCovered) return false;
       return true;
     });
 
     if (sourceBills.length > 0) {
-      const mapped = sourceBills.map((b, idx) => ({
-        key: `month_${idx + 1}_${Date.now()}`,
-        name: b.billingPeriod || b.name || `Month ${idx + 1}`,
-        month: b.billingMonth || `M${idx + 1}`,
-        prevReading: b.prevReading !== null && b.prevReading !== undefined ? b.prevReading : '',
-        currReading: b.currReading !== null && b.currReading !== undefined ? b.currReading : '',
-        monthlyRent: b.monthlyRent !== null && b.monthlyRent !== undefined ? b.monthlyRent : defaultRent,
-        electricityRate: b.electricityRate !== null && b.electricityRate !== undefined ? b.electricityRate : defaultRate,
-        amountReceived: b.amountReceived !== null && b.amountReceived !== undefined ? b.amountReceived : '',
-        paymentDate: b.paymentDate && b.paymentDate !== 'Not recorded' ? b.paymentDate : '',
-      }));
+      const firstBill = sourceBills[0];
+      const firstTotal = Number(firstBill.totalBill ?? ((Number(firstBill.monthlyRent || 0)) + Number(firstBill.electricityAmount || 0)));
+      const firstPayable = Number(firstBill.amountPayable ?? firstTotal);
+      const openingDelta = firstPayable - firstTotal;
+      if (openingDelta > 0) {
+        setHistoryOpeningType('DUE');
+        setHistoryOpeningAmount(String(openingDelta));
+      } else if (openingDelta < 0) {
+        setHistoryOpeningType('ADVANCE');
+        setHistoryOpeningAmount(String(Math.abs(openingDelta)));
+      } else {
+        setHistoryOpeningType('NONE');
+        setHistoryOpeningAmount('');
+      }
+
+      const mapped = sourceBills.map((b, idx) => {
+        const isDiary = Boolean(
+          b.isDiaryRecord ||
+          (b.invoiceNumber && String(b.invoiceNumber).startsWith('HIST-')) ||
+          b.source === 'DIARY' ||
+          (!b.invoiceNumber && b.paymentDate && b.paymentDate !== 'Not recorded')
+        );
+        const hasExplicitDue = b.closingDue !== null && b.closingDue !== undefined && Number(b.closingDue) > 0;
+        const hasExplicitAdv = b.closingAdvance !== null && b.closingAdvance !== undefined && Number(b.closingAdvance) > 0;
+        const isLast = idx === sourceBills.length - 1;
+
+        const bHasRec = b.amountReceived !== null && b.amountReceived !== undefined && b.amountReceived !== '' && Number(b.amountReceived) > 0;
+        const bTotal = b.totalBill !== null && b.totalBill !== undefined
+          ? Number(b.totalBill)
+          : (Number(b.monthlyRent || 0) + Number(b.electricityAmount || 0));
+        const paymentCoveredBy = resolveCoveredByLabel(b, idx, sourceBills, bTotal, isDiary, bHasRec);
+        const isCombinedCovered = Boolean(!bHasRec && paymentCoveredBy);
+        const useDiarySettled = isDiary && !hasExplicitDue && !hasExplicitAdv && (!isLast || isCombinedCovered || String(b.status || '').toUpperCase().includes('SETTLED'));
+
+        return {
+          key: `month_${idx + 1}_${Date.now()}`,
+          id: b.id || null,
+          invoiceNumber: b.invoiceNumber || null,
+          isDiaryRecord: isDiary,
+          isCombinedCovered,
+          paymentCoveredBy,
+          closingMode: useDiarySettled ? 'DIARY_SETTLED' : 'AUTO',
+          name: formatBillingPeriodLabel(b.billingPeriod || b.name || `Month ${idx + 1}`, b.billingMonth),
+          month: b.billingMonth || `M${idx + 1}`,
+          prevReading: b.prevReading !== null && b.prevReading !== undefined ? b.prevReading : '',
+          currReading: b.currReading !== null && b.currReading !== undefined ? b.currReading : '',
+          monthlyRent: b.monthlyRent !== null && b.monthlyRent !== undefined ? b.monthlyRent : defaultRent,
+          electricityRate: b.electricityRate !== null && b.electricityRate !== undefined ? b.electricityRate : defaultRate,
+          amountReceived: b.amountReceived !== null && b.amountReceived !== undefined ? b.amountReceived : '',
+          paymentDate: b.paymentDate && b.paymentDate !== 'Not recorded' && b.paymentDate !== 'Historical Record' ? b.paymentDate : '',
+        };
+      });
       setHistoryFormRecords(mapped);
     } else {
+      setHistoryOpeningType('NONE');
+      setHistoryOpeningAmount('');
       const initPrev = roomData?.submeter?.initialReading !== undefined && roomData?.submeter?.initialReading !== null
         ? Number(roomData.submeter.initialReading)
         : (roomData?.initialReading !== undefined && roomData?.initialReading !== null ? Number(roomData.initialReading) : 0);
@@ -236,6 +466,10 @@ export default function RoomDetail() {
       setHistoryFormRecords([
         {
           key: `month_1_${Date.now()}`,
+          id: null,
+          invoiceNumber: null,
+          isDiaryRecord: true,
+          closingMode: 'AUTO',
           name: curMonthName,
           month: curShort,
           prevReading: initPrev,
@@ -247,7 +481,34 @@ export default function RoomDetail() {
         },
       ]);
     }
-    setIsEditingHistory(true);
+  };
+
+  useEffect(() => {
+    if (historyModeParam === 'edit' && roomData && historyFormRecords.length === 0) {
+      loadHistoryEditorState();
+    }
+  }, [historyModeParam, roomData]);
+
+  const openBillingHistoryView = () => {
+    setHistoryViewMode('cards');
+    setSearchParams({ history: 'view' });
+  };
+
+  const openHistoryEditor = () => {
+    loadHistoryEditorState();
+    setSearchParams({ history: 'edit' }, { replace: historyModeParam === 'view' });
+  };
+
+  const closeBillingHistoryModal = () => {
+    if ((window.history.state?.idx ?? 0) > 0 && historyModeParam) {
+      navigate(-1);
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+  };
+
+  const handleBackFromHistoryModal = () => {
+    closeBillingHistoryModal();
   };
 
   const handleUpdateRecordField = (idx, field, val) => {
@@ -275,25 +536,45 @@ export default function RoomDetail() {
     const nextIndex = historyFormRecords.length + 1;
     const monthNames = [
       'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December'
+      'July', 'August', 'September', 'October', 'November', 'December',
     ];
-    let nextName = `Month ${nextIndex} 2026`;
+    let nextName = `Month ${nextIndex} ${CURRENT_YEAR}`;
     let nextShort = `M${nextIndex}`;
     if (lastRec?.name) {
-      for (let i = 0; i < monthNames.length; i++) {
-        if (lastRec.name.toLowerCase().includes(monthNames[i].toLowerCase())) {
-          const nextM = monthNames[(i + 1) % 12];
-          nextName = `${nextM} 2026`;
-          nextShort = nextM.substring(0, 3).toUpperCase();
-          break;
-        }
+      const prevMonths = extractOrderedMonths(lastRec.name);
+      const prevYear = resolveBillingCycleYear({ name: lastRec.name, billingPeriod: lastRec.name });
+      if (prevMonths.length >= 2) {
+        const lastStartIdx = prevMonths[0];
+        const nextStartIdx = (lastStartIdx + 1) % 12;
+        const nextEndIdx = (nextStartIdx + 1) % 12;
+        const nextStartYear = lastStartIdx === 11 ? prevYear + 1 : prevYear;
+        const mStart = monthNames[nextStartIdx];
+        const mEnd = monthNames[nextEndIdx];
+        nextName = nextStartIdx > nextEndIdx
+          ? `${mStart} ${nextStartYear}-${mEnd} ${nextStartYear + 1}`
+          : `${mStart}-${mEnd} ${nextStartYear}`;
+        nextShort = mEnd.substring(0, 3).toUpperCase();
+      } else if (prevMonths.length === 1) {
+        const lastIdx = prevMonths[0];
+        const nextIdx = (lastIdx + 1) % 12;
+        const nextYear = lastIdx === 11 ? prevYear + 1 : prevYear;
+        const nextM = monthNames[nextIdx];
+        nextName = `${nextM} ${nextYear}`;
+        nextShort = nextM.substring(0, 3).toUpperCase();
       }
     }
+
+    const newCycleYear = resolveBillingCycleYear({ name: nextName, billingPeriod: nextName });
+    setSelectedHistoryYear(newCycleYear);
 
     setHistoryFormRecords((prev) => [
       ...prev,
       {
         key: `month_${Date.now()}_${nextIndex}`,
+        id: null,
+        invoiceNumber: null,
+        isDiaryRecord: true,
+        closingMode: 'AUTO',
         name: nextName,
         month: nextShort,
         prevReading: prevR,
@@ -314,86 +595,36 @@ export default function RoomDetail() {
   const handleSaveHistory = async () => {
     try {
       setSavingHistory(true);
-      let runningAdvance = 0;
-      let runningDue = 0;
-
-      const formatted = historyFormRecords.map((r, i) => {
-        const prev = r.prevReading !== '' && r.prevReading !== null ? Number(r.prevReading) : null;
-        const curr = r.currReading !== '' && r.currReading !== null ? Number(r.currReading) : null;
-        const units = prev !== null && curr !== null ? Math.max(0, curr - prev) : 0;
-        const rent = Number(r.monthlyRent || 0);
-        const rate = Number(r.electricityRate || 0);
-        const elec = Math.round(units * rate);
-        const total = rent + elec;
-
-        const prevBalDue = runningDue;
-        const prevBalAdv = runningAdvance;
-        const netPayable = Math.max(0, total + prevBalDue - prevBalAdv);
-
-        const hasRec = r.amountReceived !== '' && r.amountReceived !== null && r.amountReceived !== undefined;
-        const received = hasRec ? Number(r.amountReceived) : null;
-
-        let status = 'SETTLED';
-        let closingDue = 0;
-        let closingAdvance = 0;
-
-        if (received !== null) {
-          const diff = received - (total + prevBalDue - prevBalAdv);
-          if (diff > 0) {
-            status = 'ADVANCE';
-            closingAdvance = diff;
-            runningAdvance = diff;
-            runningDue = 0;
-          } else if (diff < 0) {
-            status = 'DUE';
-            closingDue = Math.abs(diff);
-            runningDue = Math.abs(diff);
-            runningAdvance = 0;
-          } else {
-            status = 'SETTLED';
-            runningAdvance = 0;
-            runningDue = 0;
-          }
-        } else {
-          // No payment received yet for this month!
-          const dueAmt = Math.max(0, total + prevBalDue - prevBalAdv);
-          if (dueAmt > 0) {
-            status = 'DUE';
-            closingDue = dueAmt;
-            runningDue = dueAmt;
-            runningAdvance = 0;
-          } else {
-            status = 'SETTLED';
-            runningAdvance = 0;
-            runningDue = 0;
-          }
-        }
-
-        return {
-          name: r.name || `Month ${i + 1}`,
-          month: r.month || 'HIST',
-          monthlyRent: rent,
-          electricityRate: rate,
-          prevReading: prev,
-          currReading: curr,
-          unitsConsumed: units,
-          electricityAmount: elec,
-          totalBill: total,
-          amountPayable: netPayable,
-          amountReceived: received,
-          paymentDate: r.paymentDate || null,
-          closingDue,
-          closingAdvance,
-          balance: closingDue > 0 ? -closingDue : closingAdvance,
-          status,
-        };
-      });
+      const computedRows = computeEditableHistoryRows(historyFormRecords, historyOpeningType, historyOpeningAmount);
+      const formatted = computedRows.map((row, i) => ({
+        id: row.id || null,
+        invoiceNumber: row.invoiceNumber || null,
+        isDiaryRecord: Boolean(row.isDiaryRecord),
+        name: row.name || `Month ${i + 1}`,
+        month: row.month || 'HIST',
+        monthlyRent: row.rent,
+        electricityRate: row.rate,
+        prevReading: row.prev,
+        currReading: row.curr,
+        unitsConsumed: row.units,
+        electricityAmount: row.elec,
+        totalBill: row.totalBill,
+        amountPayable: row.amountPayable,
+        amountReceived: row.isCombinedCovered ? null : row.amountReceived,
+        paymentDate: row.isCombinedCovered ? null : (row.paymentDate || null),
+        paymentCoveredBy: row.isCombinedCovered ? (row.paymentCoveredBy || 'Combined Payment') : null,
+        closingDue: row.closingDue,
+        closingAdvance: row.closingAdvance,
+        balance: row.balance,
+        status: row.status,
+      }));
 
       const targetId = roomData?.roomNumber || roomId;
       await propertyAPI.saveRoomHistory(targetId, formatted);
       await fetchRoom();
-      setIsEditingHistory(false);
-      showToast('Billing history saved successfully!');
+      setHistoryViewMode('cards');
+      closeBillingHistoryModal();
+      showToast('Billing history & system records updated!');
     } catch (err) {
       console.error('Failed to save room history:', err);
       alert(err.message || 'Failed to save billing history');
@@ -405,7 +636,7 @@ export default function RoomDetail() {
   if (loading) {
     return (
       <div className="app-viewport">
-        <div className="app-shell" style={{ maxWidth: '520px', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <div className="app-shell dashboard-shell" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
           <header
             style={{
               height: '60px',
@@ -438,7 +669,7 @@ export default function RoomDetail() {
   if (error || !roomData) {
     return (
       <div className="app-viewport">
-        <div className="app-shell" style={{ maxWidth: '520px', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <div className="app-shell dashboard-shell" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
           <header
             style={{
               height: '60px',
@@ -496,9 +727,10 @@ export default function RoomDetail() {
       const isTrailing = idx === arr.length - 1;
       const hasReceived = bill.amountReceived !== null && bill.amountReceived !== undefined && Number(bill.amountReceived) > 0;
       const hasDate = bill.paymentDate && String(bill.paymentDate).trim() !== '' && bill.paymentDate !== 'Not recorded' && bill.paymentDate !== 'Historical Record';
+      const hasCovered = Boolean(bill.paymentCoveredBy && String(bill.paymentCoveredBy).trim() !== '');
       const isHistorical = Boolean(bill.invoiceNumber && String(bill.invoiceNumber).startsWith('HIST-'));
 
-      if (isTrailing && isHistorical && !hasReceived && !hasDate) {
+      if (isTrailing && isHistorical && !hasReceived && !hasDate && !hasCovered) {
         return false;
       }
       return true;
@@ -531,12 +763,15 @@ export default function RoomDetail() {
         ? Number(bill.totalBill)
         : (rent + electricityAmount);
 
-      const hasReceived = bill.amountReceived !== null && bill.amountReceived !== undefined && bill.amountReceived !== '';
+      const hasReceived = bill.amountReceived !== null && bill.amountReceived !== undefined && bill.amountReceived !== '' && Number(bill.amountReceived) > 0;
       const amountReceived = hasReceived ? Number(bill.amountReceived) : null;
 
-      const paymentDate = bill.paymentDate && String(bill.paymentDate).trim() !== ''
+      const paymentCoveredBy = resolveCoveredByLabel(bill, idx, validBills, totalBill, isDiaryRecord, hasReceived) || null;
+      const isCombinedCovered = Boolean(!hasReceived && paymentCoveredBy);
+
+      const paymentDate = bill.paymentDate && String(bill.paymentDate).trim() !== '' && bill.paymentDate !== 'Not recorded' && bill.paymentDate !== 'Historical Record'
         ? String(bill.paymentDate).trim()
-        : 'Not recorded';
+        : (isCombinedCovered ? `Covered: ${paymentCoveredBy}` : 'Not Received');
 
       // Domain Rule (Indian Landlord Diary Accounting):
       // Past differences (e.g. 19 Ext, 51 Ext, 57 बाकी, 66 Ext) were settled in cash in subsequent payments.
@@ -547,11 +782,17 @@ export default function RoomDetail() {
       let closingStatus = isDiaryRecord ? 'DIARY_SETTLED' : 'SETTLED';
       let closingColor = '#166534';
       let closingBg = '#DCFCE7';
+      const rawPayable = bill.amountPayable !== null && bill.amountPayable !== undefined ? Number(bill.amountPayable) : totalBill;
+      const amountPayable = rawPayable;
       let prevBalanceText = 'None';
-      let amountPayable = totalBill;
+      if (rawPayable > totalBill) {
+        prevBalanceText = `+₹${(rawPayable - totalBill).toLocaleString('en-IN')} Due`;
+      } else if (rawPayable < totalBill) {
+        prevBalanceText = `-₹${(totalBill - rawPayable).toLocaleString('en-IN')} Advance`;
+      }
 
-      if (isLastRecord) {
-        // Last completed month: preserve the actual net balance remaining
+      if (isLastRecord || !isDiaryRecord || Number(bill.closingDue || 0) > 0 || Number(bill.closingAdvance || 0) > 0) {
+        // Last completed diary record OR any live system bill: always preserve actual net balance (Due / Advance / Settled)
         if (bill.closingDue !== null && bill.closingDue !== undefined && Number(bill.closingDue) > 0) {
           const dueVal = Number(bill.closingDue);
           closingText = `₹${dueVal.toLocaleString('en-IN')} Due`;
@@ -613,6 +854,7 @@ export default function RoomDetail() {
 
       return {
         ...bill,
+        billingCycleYear: resolveBillingCycleYear(bill),
         isDiaryRecord,
         consumed,
         rent,
@@ -623,6 +865,8 @@ export default function RoomDetail() {
         amountPayable,
         amountReceived,
         hasReceived,
+        isCombinedCovered,
+        paymentCoveredBy,
         paymentDate,
         closingText,
         closingStatus,
@@ -644,6 +888,91 @@ export default function RoomDetail() {
   const unitsBilled = roomData?.submeter?.unitsBilled !== undefined && roomData?.submeter?.unitsBilled !== null && Number(roomData.submeter.unitsBilled) > 0
     ? Math.round(Number(roomData.submeter.unitsBilled))
     : (currentReading !== null && initialReading !== null ? Math.round(currentReading - initialReading) : 0);
+
+  const latestLedger = billsWithLedger.length > 0 ? billsWithLedger[billsWithLedger.length - 1] : null;
+
+  // Dynamic cycle-year sheets derived ONLY from actual recorded bills (never pre-created empty)
+  const availableHistoryYears = Array.from(
+    new Set(billsWithLedger.map((b) => b.billingCycleYear).filter(Boolean))
+  ).sort((a, b) => a - b);
+
+  const historyCountsByYear = billsWithLedger.reduce((acc, b) => {
+    if (b.billingCycleYear) {
+      acc[b.billingCycleYear] = (acc[b.billingCycleYear] || 0) + 1;
+    }
+    return acc;
+  }, {});
+
+  const activeHistoryYear =
+    selectedHistoryYear !== null && availableHistoryYears.includes(selectedHistoryYear)
+      ? selectedHistoryYear
+      : availableHistoryYears.length > 0
+      ? availableHistoryYears[availableHistoryYears.length - 1]
+      : null;
+
+  const filteredYearBills =
+    activeHistoryYear !== null
+      ? billsWithLedger.filter((b) => b.billingCycleYear === activeHistoryYear)
+      : billsWithLedger;
+
+  const renderYearTabs = (years = [], activeYear = null, onSelect, counts = {}) => {
+    if (!years || years.length === 0) return null;
+    return (
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '3px',
+          flexWrap: 'wrap',
+          backgroundColor: '#F1F5F9',
+          padding: '3px',
+          borderRadius: '9px',
+          border: '1px solid #E2E8F0',
+        }}
+      >
+        {years.map((yr) => {
+          const isActive = yr === activeYear;
+          const cnt = counts[yr] || 0;
+          return (
+            <button
+              key={yr}
+              type="button"
+              onClick={() => onSelect(yr)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '4px 10px',
+                borderRadius: '6px',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                border: 'none',
+                backgroundColor: isActive ? '#FFFFFF' : 'transparent',
+                color: isActive ? 'var(--color-interactive)' : '#64748B',
+                boxShadow: isActive ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              <span>{yr}</span>
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  padding: '1px 5px',
+                  borderRadius: '9999px',
+                  backgroundColor: isActive ? '#EFF6FF' : '#E2E8F0',
+                  color: isActive ? 'var(--color-interactive)' : '#475569',
+                }}
+              >
+                {cnt}M
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
 
   const renderExcelLedgerTable = (records = []) => {
     if (!records || records.length === 0) {
@@ -685,10 +1014,7 @@ export default function RoomDetail() {
           </div>
           <button
             type="button"
-            onClick={() => {
-              setShowBillingHistory(true);
-              openHistoryEditor();
-            }}
+            onClick={openHistoryEditor}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -725,7 +1051,9 @@ export default function RoomDetail() {
       <div
         style={{
           width: '100%',
+          flexShrink: 0,
           overflowX: 'auto',
+          overflowY: 'visible',
           border: '1px solid #E2E8F0',
           borderRadius: '12px',
           backgroundColor: '#FFFFFF',
@@ -739,7 +1067,7 @@ export default function RoomDetail() {
             borderCollapse: 'collapse',
             fontSize: '11.5px',
             textAlign: 'left',
-            minWidth: '520px',
+            minWidth: '500px',
           }}
         >
           <thead>
@@ -875,7 +1203,7 @@ export default function RoomDetail() {
                           textTransform: 'uppercase',
                         }}
                       >
-                        ⚡ Live App Records & Verified Digital Receipts
+                        Live App Records & Verified Digital Receipts
                       </td>
                     </tr>
                   )}
@@ -890,7 +1218,7 @@ export default function RoomDetail() {
                     {/* Sticky Month Name */}
                     <td
                       style={{
-                        padding: '8px 12px',
+                        padding: '8px 10px',
                         fontWeight: 700,
                         color: 'var(--color-text-main)',
                         position: 'sticky',
@@ -904,7 +1232,9 @@ export default function RoomDetail() {
                     >
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                          <span style={{ fontSize: '12px' }}>{bill.billingPeriod || bill.name || `Month ${idx + 1}`}</span>
+                          <span style={{ fontSize: '12px' }}>
+                            {formatBillingPeriodLabel(bill.billingPeriod || bill.name || `Month ${idx + 1}`, bill.billingMonth)}
+                          </span>
                           {isDiary && (
                             <span
                               style={{
@@ -922,9 +1252,17 @@ export default function RoomDetail() {
                             </span>
                           )}
                         </div>
-                        {bill.paymentDate && bill.paymentDate !== 'Not recorded' && (
-                          <span style={{ fontSize: '9.5px', color: '#94A3B8', fontWeight: 500 }}>
+                        {bill.isCombinedCovered ? (
+                          <span style={{ fontSize: '10px', color: '#1D4ED8', fontWeight: 700 }}>
+                            Covered: {bill.paymentCoveredBy}
+                          </span>
+                        ) : bill.paymentDate && bill.paymentDate !== 'Not Received' && bill.paymentDate !== 'Not recorded' ? (
+                          <span className="tabular-nums" style={{ fontSize: '10px', color: '#334155', fontWeight: 700 }}>
                             Paid: {bill.paymentDate}
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: '10px', color: '#DC2626', fontWeight: 700 }}>
+                            Not Received
                           </span>
                         )}
                       </div>
@@ -936,7 +1274,7 @@ export default function RoomDetail() {
                         {Math.round(bill.consumed || 0)} kWh
                       </span>
                       {bill.prevReading !== null && bill.currReading !== null && (
-                        <span style={{ fontSize: '9.5px', color: '#94A3B8', display: 'block', marginTop: '1px' }}>
+                        <span className="tabular-nums" style={{ fontSize: '10px', color: '#334155', fontWeight: 700, display: 'block', marginTop: '1px' }}>
                           {Math.round(bill.prevReading)} → {Math.round(bill.currReading)}
                         </span>
                       )}
@@ -959,12 +1297,26 @@ export default function RoomDetail() {
 
                     {/* Paid Amount */}
                     <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }} className="tabular-nums">
-                      {bill.amountReceived !== null && bill.amountReceived !== undefined ? (
+                      {bill.hasReceived ? (
                         <span style={{ color: '#166534', fontWeight: 700 }}>
                           ₹{Number(bill.amountReceived).toLocaleString('en-IN')}
                         </span>
+                      ) : bill.isCombinedCovered ? (
+                        <span
+                          style={{
+                            backgroundColor: '#EFF6FF',
+                            color: '#1D4ED8',
+                            border: '1px solid #DBEAFE',
+                            borderRadius: '6px',
+                            padding: '2px 7px',
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                          }}
+                        >
+                          Covered
+                        </span>
                       ) : (
-                        <span style={{ color: '#94A3B8' }}>-</span>
+                        <span style={{ color: '#DC2626', fontSize: '11px', fontWeight: 700 }}>Not Received</span>
                       )}
                     </td>
 
@@ -1078,7 +1430,7 @@ export default function RoomDetail() {
           <span>{historyToast}</span>
         </div>
       )}
-      <div className="app-shell" style={{ maxWidth: '520px', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <div className="app-shell dashboard-shell" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         {/* Top Header */}
         <header
           style={{
@@ -1122,44 +1474,98 @@ export default function RoomDetail() {
         </header>
 
         {/* Content Body */}
-        <div className="app-content" style={{ padding: '16px', gap: '14px', flex: 1, paddingBottom: '30px' }}>
-          {/* Sub-Header Pills */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="app-content" style={{ padding: '16px', gap: '12px', flex: 1, paddingBottom: '48px' }}>
+          {/* Sub-Header Status Strip */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
             <span
               style={{
                 backgroundColor: '#0F172A',
                 color: '#FFFFFF',
                 borderRadius: '9999px',
-                padding: '3px 10px',
+                padding: '4px 11px',
                 fontSize: '11px',
                 fontWeight: 800,
                 letterSpacing: '0.03em',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '5px',
+                gap: '6px',
               }}
             >
-              <span style={{ width: '5px', height: '5px', borderRadius: '50%', backgroundColor: isVacant ? '#94A3B8' : '#22C55E' }} />
-              Room {roomData.roomNumber} ({roomData.status})
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: isVacant ? '#94A3B8' : '#22C55E' }} />
+              Room {roomData.roomNumber} • {roomData.status}
+            </span>
+            <span style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 600 }}>
+              {roomData.floor} • {roomData.type}
             </span>
           </div>
 
-          {/* Current Tenant (or Vacant Onboarding) */}
+          {/* Payment Due Banner (Red Card) - full width above 4-box grid if pending */}
+          {!isVacant && roomData.dueStatus && (
+            <div
+              style={{
+                backgroundColor: '#FEE2E2',
+                border: '1px solid #FECACA',
+                borderRadius: '16px',
+                padding: '14px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span
+                  style={{
+                    backgroundColor: '#DC2626',
+                    color: '#FFFFFF',
+                    borderRadius: '4px',
+                    padding: '2px 6px',
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    letterSpacing: '0.04em',
+                  }}
+                >
+                  ● {roomData.dueStatus}
+                </span>
+
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#991B1B' }}>
+                  {roomData.dueTitle || 'Payment Due'}
+                </span>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '11px', color: '#991B1B', fontWeight: 600 }}>Amount Pending</div>
+                <div className="tabular-nums" style={{ fontSize: '26px', fontWeight: 900, color: '#991B1B', marginTop: '1px' }}>
+                  ₹{Number(roomData.amountPending || 0).toLocaleString('en-IN')}
+                </div>
+              </div>
+
+              <div style={{ fontSize: '11px', color: '#7F1D1D', fontWeight: 600 }}>
+                {roomData.breakdown || 'Rent + Electricity'}
+              </div>
+            </div>
+          )}
+
+          <div className="room-detail-four-grid">
+
+          {/* Card 1: Current Tenant (or Vacant Onboarding) */}
           {!isVacant && roomData.currentTenant ? (
             <div
+              className="room-card-tenant"
               style={{
                 backgroundColor: '#FFFFFF',
                 border: '1px solid var(--color-border)',
                 borderRadius: '16px',
-                padding: '16px',
+                padding: '14px 16px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '12px',
+                justifyContent: 'space-between',
+                gap: '10px',
                 boxShadow: 'var(--shadow-subtle)',
+                minWidth: 0,
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--color-text-main)', letterSpacing: '0.03em' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
                   Current Tenant
                 </span>
 
@@ -1172,15 +1578,16 @@ export default function RoomDetail() {
                       border: 'none',
                       color: '#64748B',
                       cursor: 'pointer',
-                      padding: '6px',
+                      padding: '5px',
                       borderRadius: '8px',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
                     title="Tenant Options"
+                    aria-label="Tenant Options"
                   >
-                    <MoreVertical size={18} />
+                    <MoreVertical size={17} />
                   </button>
 
                   {showTenantMenu && (
@@ -1199,7 +1606,7 @@ export default function RoomDetail() {
                           borderRadius: '12px',
                           boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
                           border: '1px solid #E2E8F0',
-                          minWidth: '200px',
+                          minWidth: '185px',
                           zIndex: 50,
                           padding: '6px',
                           display: 'flex',
@@ -1218,7 +1625,7 @@ export default function RoomDetail() {
                             display: 'flex',
                             alignItems: 'center',
                             gap: '10px',
-                            padding: '10px 12px',
+                            padding: '9px 12px',
                             fontSize: '13px',
                             fontWeight: 600,
                             color: '#1E293B',
@@ -1233,99 +1640,96 @@ export default function RoomDetail() {
                           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                         >
                           <Pencil size={15} color="#3B82F6" />
-                          <span>Edit Tenant Details</span>
+                          <span>Edit Tenant</span>
                         </button>
+
+                        <a
+                          href={`tel:${roomData.tenantMobile?.replace(/\s+/g, '')}`}
+                          onClick={() => setShowTenantMenu(false)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            padding: '9px 12px',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            color: '#1E293B',
+                            textDecoration: 'none',
+                            borderRadius: '8px',
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#F8FAFC')}
+                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                        >
+                          <Phone size={15} color="#0F172A" />
+                          <span>Call Tenant</span>
+                        </a>
+
+                        <a
+                          href={`https://wa.me/${roomData.tenantMobile?.replace(/[^0-9]/g, '')}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={() => setShowTenantMenu(false)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            padding: '9px 12px',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            color: '#1E293B',
+                            textDecoration: 'none',
+                            borderRadius: '8px',
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#F8FAFC')}
+                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                        >
+                          <MessageSquare size={15} color="#16A34A" />
+                          <span>Message</span>
+                        </a>
                       </div>
                     </>
                   )}
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <div
                   style={{
-                    width: '42px',
-                    height: '42px',
+                    width: '44px',
+                    height: '44px',
                     borderRadius: '50%',
                     backgroundColor: '#DBEAFE',
                     color: '#1E40AF',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '14px',
+                    fontSize: '15px',
                     fontWeight: 800,
                     flexShrink: 0,
-                    marginTop: '2px',
                   }}
                 >
                   {roomData.currentTenant.initials || 'TN'}
                 </div>
 
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  {/* Name and Icon Actions Row */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                    <span
-                      style={{
-                        fontSize: '15px',
-                        fontWeight: 800,
-                        color: 'var(--color-text-main)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {roomData.tenantName || roomData.currentTenant.fullName}
-                    </span>
-
-                    {/* Compact Icon-Only Actions */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                      <a
-                        href={`tel:${roomData.tenantMobile?.replace(/\s+/g, '')}`}
-                        style={{
-                          width: '32px',
-                          height: '32px',
-                          borderRadius: '8px',
-                          backgroundColor: '#F1F5F9',
-                          color: '#0F172A',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          textDecoration: 'none',
-                        }}
-                        aria-label="Call Tenant"
-                      >
-                        <Phone size={15} />
-                      </a>
-                      <a
-                        href={`https://wa.me/${roomData.tenantMobile?.replace(/[^0-9]/g, '')}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{
-                          width: '32px',
-                          height: '32px',
-                          borderRadius: '8px',
-                          backgroundColor: '#F1F5F9',
-                          color: '#0F172A',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          textDecoration: 'none',
-                        }}
-                        aria-label="WhatsApp Tenant"
-                      >
-                        <MessageSquare size={15} />
-                      </a>
-                    </div>
+                  <div
+                    style={{
+                      fontSize: '20px',
+                      fontWeight: 900,
+                      color: 'var(--color-text-main)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      lineHeight: 1.2,
+                      textTransform: 'capitalize',
+                    }}
+                  >
+                    {roomData.tenantName || roomData.currentTenant.fullName}
                   </div>
 
-                  {/* Phone Number */}
-                  <div style={{ fontSize: '12.5px', color: '#64748B', marginTop: '2px' }}>
-                    {roomData.tenantMobile || roomData.currentTenant.mobile}
-                  </div>
-
-                  {/* Joined Date as simple normal text */}
-                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '3px' }}>
-                    Joined: {roomData.currentTenant.joinedDate || 'Recently'}
+                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '3px', display: 'flex', flexWrap: 'wrap', gap: '4px 10px' }}>
+                    <span>{roomData.tenantMobile || roomData.currentTenant.mobile}</span>
+                    <span>• Joined {roomData.currentTenant.joinedDate || 'Recently'}</span>
                   </div>
 
                   {roomData.currentTenant?.emergencyContact && (
@@ -1338,14 +1742,17 @@ export default function RoomDetail() {
             </div>
           ) : isVacant ? (
             <div
+              className="room-card-tenant"
               style={{
                 backgroundColor: '#EFF6FF',
                 border: '1px solid #DBEAFE',
                 borderRadius: '16px',
-                padding: '16px',
+                padding: '14px 16px',
                 display: 'flex',
                 flexDirection: 'column',
+                justifyContent: 'space-between',
                 gap: '10px',
+                minWidth: 0,
               }}
             >
               <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--color-text-main)' }}>
@@ -1365,25 +1772,28 @@ export default function RoomDetail() {
             </div>
           ) : null}
 
-          {/* Room Information Card: Room Identification & Rates */}
+          {/* Card 2: Room Information & Rates */}
           <div
+            className="room-card-room"
             style={{
               backgroundColor: '#FFFFFF',
               border: '1px solid var(--color-border)',
               borderRadius: '16px',
-              padding: '16px',
+              padding: '14px 16px',
               display: 'flex',
               flexDirection: 'column',
-              gap: '12px',
+              gap: '10px',
               boxShadow: 'var(--shadow-subtle)',
+              justifyContent: 'space-between',
+              minWidth: 0,
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
-                <span style={{ fontSize: '20px', fontWeight: 900, color: 'var(--color-text-main)' }}>
+                <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--color-text-main)' }}>
                   Room {roomData.roomNumber}
                 </span>
-                <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
+                <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '1px' }}>
                   {roomData.floor} • 1 {roomData.type}
                 </div>
               </div>
@@ -1461,7 +1871,7 @@ export default function RoomDetail() {
                         type="button"
                         onClick={() => {
                           setShowMoreMenu(false);
-                          setShowBillingHistory(true);
+                          openBillingHistoryView();
                         }}
                         style={{
                           display: 'flex',
@@ -1552,137 +1962,75 @@ export default function RoomDetail() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
               <div
                 style={{
-                  backgroundColor: '#EFF6FF',
+                  backgroundColor: '#F8FAFC',
                   borderRadius: '10px',
-                  padding: '10px 12px',
-                  border: '1px solid #DBEAFE',
+                  padding: '8px 11px',
+                  border: '1px solid #E2E8F0',
                 }}
               >
                 <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Monthly Rent</div>
-                <div className="tabular-nums" style={{ fontSize: '16px', fontWeight: 800, marginTop: '2px' }}>
+                <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
                   ₹{Number(roomData.monthlyRent || 0).toLocaleString('en-IN')}{' '}
-                  <span style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 500 }}>/mo</span>
+                  <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 500 }}>/mo</span>
                 </div>
               </div>
 
               <div
                 style={{
-                  backgroundColor: '#EFF6FF',
+                  backgroundColor: '#F8FAFC',
                   borderRadius: '10px',
-                  padding: '10px 12px',
-                  border: '1px solid #DBEAFE',
+                  padding: '8px 11px',
+                  border: '1px solid #E2E8F0',
                 }}
               >
                 <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Electricity Rate</div>
-                <div className="tabular-nums" style={{ fontSize: '16px', fontWeight: 800, marginTop: '2px' }}>
+                <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
                   ₹{Number(roomData.electricityRate || 0).toFixed(2)}{' '}
-                  <span style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 500 }}>/unit</span>
+                  <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 500 }}>/unit</span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Payment Due Banner (Red Card) - only for occupied with dues */}
-          {!isVacant && roomData.dueStatus && (
-            <div
-              style={{
-                backgroundColor: '#FEE2E2',
-                border: '1px solid #FECACA',
-                borderRadius: '16px',
-                padding: '14px 16px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span
-                  style={{
-                    backgroundColor: '#DC2626',
-                    color: '#FFFFFF',
-                    borderRadius: '4px',
-                    padding: '2px 6px',
-                    fontSize: '10px',
-                    fontWeight: 800,
-                    letterSpacing: '0.04em',
-                  }}
-                >
-                  ● {roomData.dueStatus}
-                </span>
-
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#991B1B' }}>
-                  {roomData.dueTitle || 'Payment Due'}
-                </span>
-              </div>
-
-              <div>
-                <div style={{ fontSize: '11px', color: '#991B1B', fontWeight: 600 }}>Amount Pending</div>
-                <div className="tabular-nums" style={{ fontSize: '26px', fontWeight: 900, color: '#991B1B', marginTop: '1px' }}>
-                  ₹{Number(roomData.amountPending || 0).toLocaleString('en-IN')}
-                </div>
-              </div>
-
-              <div style={{ fontSize: '11px', color: '#7F1D1D', fontWeight: 600 }}>
-                {roomData.breakdown || 'Rent + Electricity'}
-              </div>
-            </div>
-          )}
-
-          {/* Card 4: Submeter & Utility */}
+          {/* Card 3: Submeter & Utility */}
           <div
+            className="room-card-meter"
             style={{
               backgroundColor: '#FFFFFF',
               border: '1px solid var(--color-border)',
               borderRadius: '16px',
-              padding: '16px',
+              padding: '14px 16px',
               display: 'flex',
               flexDirection: 'column',
+              justifyContent: 'space-between',
               gap: '10px',
               boxShadow: 'var(--shadow-subtle)',
+              minWidth: 0,
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--color-text-main)', letterSpacing: '0.03em' }}>
-                Submeter & Utility
-              </div>
-            </div>
-
-            <div
-              style={{
-                backgroundColor: '#EFF6FF',
-                borderRadius: '12px',
-                padding: '12px 14px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                border: '1px solid #DBEAFE',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                 <div
                   style={{
-                    width: '32px',
-                    height: '32px',
+                    width: '28px',
+                    height: '28px',
                     borderRadius: '8px',
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid #DBEAFE',
+                    backgroundColor: '#EFF6FF',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     color: 'var(--color-interactive)',
+                    flexShrink: 0,
                   }}
                 >
-                  <Zap size={16} />
+                  <Zap size={14} />
                 </div>
-
-                <div>
-                  <div style={{ fontSize: '13.5px', fontWeight: 800 }}>
-                    Submeter {roomData.submeter?.id || `#E-${roomData.roomNumber}`}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    Submeter &amp; Utility
                   </div>
-                  <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
-                    {initialReading !== null && currentReading !== null
-                      ? `Initial: ${Math.round(initialReading)} • Current: ${Math.round(currentReading)}`
-                      : (roomData.submeter?.readingDetails || 'Initial: 0 • Current: 0')}
+                  <div style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 600, marginTop: '1px' }}>
+                    {roomData.submeter?.id || `#E-${roomData.roomNumber}`}
                   </div>
                 </div>
               </div>
@@ -1691,18 +2039,144 @@ export default function RoomDetail() {
                 style={{
                   backgroundColor: '#DCFCE7',
                   color: '#166534',
-                  borderRadius: '6px',
-                  padding: '3px 8px',
+                  borderRadius: '9999px',
+                  padding: '3px 9px',
                   fontSize: '11px',
                   fontWeight: 800,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
                 }}
               >
-                {unitsBilled} Units Billed
+                {unitsBilled} Units
               </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
+              <div style={{ backgroundColor: '#F8FAFC', borderRadius: '10px', padding: '8px 10px', border: '1px solid #E2E8F0' }}>
+                <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>Initial</div>
+                <div className="tabular-nums" style={{ fontSize: '14.5px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
+                  {initialReading !== null ? Math.round(initialReading) : 0}
+                </div>
+              </div>
+              <div style={{ backgroundColor: '#EFF6FF', borderRadius: '10px', padding: '8px 10px', border: '1px solid #DBEAFE' }}>
+                <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>Current</div>
+                <div className="tabular-nums" style={{ fontSize: '14.5px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
+                  {currentReading !== null ? Math.round(currentReading) : 0}
+                </div>
+              </div>
+              <div style={{ backgroundColor: '#F0FDF4', borderRadius: '10px', padding: '8px 10px', border: '1px solid #BBF7D0' }}>
+                <div style={{ fontSize: '10.5px', color: '#15803D', fontWeight: 600 }}>Billed</div>
+                <div className="tabular-nums" style={{ fontSize: '14.5px', fontWeight: 800, color: '#166534', marginTop: '2px', whiteSpace: 'nowrap' }}>
+                  {unitsBilled} kWh
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* History Ledger (Excel Form) on Tenant Detail */}
+          {/* Card 4: Account & Actions */}
+          <div
+            className="room-card-actions"
+            style={{
+              backgroundColor: '#FFFFFF',
+              border: '1px solid var(--color-border)',
+              borderRadius: '16px',
+              padding: '14px 16px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '10px',
+              boxShadow: 'var(--shadow-subtle)',
+              minWidth: 0,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <div>
+                <span style={{ fontSize: '13.5px', fontWeight: 800, color: 'var(--color-text-main)' }}>
+                  Account &amp; Actions
+                </span>
+                <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '1px' }}>
+                  {!isVacant && roomData.currentTenant
+                    ? `${roomData.currentTenant.agreementStatus || 'Active Agreement'} • ${billsWithLedger.length} Bills`
+                    : 'Vacant Room'}
+                </div>
+              </div>
+
+              {!isVacant && roomData.currentTenant && (
+                <span
+                  style={{
+                    backgroundColor: roomData.dueStatus ? '#FEE2E2' : (latestLedger?.closingBg || '#DCFCE7'),
+                    color: roomData.dueStatus ? '#DC2626' : (latestLedger?.closingColor || '#166534'),
+                    borderRadius: '9999px',
+                    padding: '3px 9px',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {roomData.dueStatus
+                    ? `₹${Number(roomData.amountPending || 0).toLocaleString('en-IN')} Due`
+                    : (latestLedger?.closingText || 'All Settled')}
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: !isVacant && roomData.currentTenant ? '1fr 1fr' : '1fr', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  const tId = roomData?.currentTenant?.id || roomData?.currentTenant?.tenantId;
+                  navigate(tId ? `/tenants/${encodeURIComponent(tId)}` : '/tenants');
+                }}
+                style={{
+                  width: '100%',
+                  height: '42px',
+                  borderRadius: '10px',
+                  backgroundColor: '#F8FAFC',
+                  border: '1px solid #CBD5E1',
+                  color: 'var(--color-text-main)',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                }}
+              >
+                <UserCheck size={15} />
+                <span>View Profile</span>
+              </button>
+
+              {!isVacant && roomData.currentTenant && (
+                <button
+                  type="button"
+                  onClick={() => setShowVacateModal(true)}
+                  style={{
+                    width: '100%',
+                    height: '42px',
+                    borderRadius: '10px',
+                    backgroundColor: '#DC2626',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    fontSize: '13px',
+                    fontWeight: 800,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 8px rgba(220, 38, 38, 0.2)',
+                  }}
+                >
+                  <LogOut size={15} strokeWidth={2.4} />
+                  <span>Tenant Leave</span>
+                </button>
+              )}
+            </div>
+          </div>
+          </div>
+
+          {/* History Ledger (Excel Form) - Full Width Below on Desktop */}
           {!isVacant && (
             <div
               style={{
@@ -1716,7 +2190,7 @@ export default function RoomDetail() {
                 boxShadow: 'var(--shadow-subtle)',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <div
                     style={{
@@ -1740,10 +2214,10 @@ export default function RoomDetail() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: '11px', color: '#64748B' }}>
                         {billsWithLedger.length > 0
-                          ? `${billsWithLedger.length} Month${billsWithLedger.length > 1 ? 's' : ''} Record • Excel View`
+                          ? `${activeHistoryYear ? `${activeHistoryYear} Excel • ` : ''}${filteredYearBills.length} Month${filteredYearBills.length > 1 ? 's' : ''} Record`
                           : 'No historical records added yet'}
                       </span>
-                      {billsWithLedger.some((b) => b.isDiaryRecord) && (
+                      {filteredYearBills.some((b) => b.isDiaryRecord) && (
                         <span
                           style={{
                             fontSize: '9.5px',
@@ -1769,10 +2243,7 @@ export default function RoomDetail() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowBillingHistory(true);
-                      setIsEditingHistory(false);
-                    }}
+                    onClick={openBillingHistoryView}
                     style={{
                       backgroundColor: 'transparent',
                       border: 'none',
@@ -1791,10 +2262,7 @@ export default function RoomDetail() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowBillingHistory(true);
-                      openHistoryEditor();
-                    }}
+                    onClick={openHistoryEditor}
                     style={{
                       backgroundColor: 'transparent',
                       border: 'none',
@@ -1814,74 +2282,15 @@ export default function RoomDetail() {
                 </div>
               </div>
 
-              {renderExcelLedgerTable(billsWithLedger)}
+              {availableHistoryYears.length > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                  {renderYearTabs(availableHistoryYears, activeHistoryYear, setSelectedHistoryYear, historyCountsByYear)}
+                </div>
+              )}
+
+              {renderExcelLedgerTable(filteredYearBills)}
             </div>
           )}
-
-          {/* Action Buttons Section */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '2px' }}>
-            <button
-              type="button"
-              onClick={() => navigate('/tenants')}
-              style={{
-                width: '100%',
-                height: '44px',
-                borderRadius: '12px',
-                backgroundColor: '#FFFFFF',
-                border: '1px solid var(--color-border)',
-                color: 'var(--color-text-main)',
-                fontSize: '13.5px',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                cursor: 'pointer',
-                boxShadow: 'var(--shadow-subtle)',
-                transition: 'background-color 0.15s ease',
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#F8FAFC')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#FFFFFF')}
-            >
-              <UserCheck size={16} />
-              <span>View Profile</span>
-            </button>
-
-            {!isVacant && roomData.currentTenant && (
-              <button
-                type="button"
-                onClick={() => setShowVacateModal(true)}
-                style={{
-                  width: '100%',
-                  height: '46px',
-                  borderRadius: '12px',
-                  backgroundColor: '#DC2626',
-                  color: '#FFFFFF',
-                  border: 'none',
-                  fontSize: '14.5px',
-                  fontWeight: 800,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px',
-                  cursor: 'pointer',
-                  boxShadow: '0 4px 14px rgba(220, 38, 38, 0.28)',
-                  transition: 'all 0.15s ease',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = '#B91C1C';
-                  e.currentTarget.style.transform = 'translateY(-1px)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = '#DC2626';
-                  e.currentTarget.style.transform = 'none';
-                }}
-              >
-                <LogOut size={18} strokeWidth={2.4} />
-                <span>Tenant Leave</span>
-              </button>
-            )}
-          </div>
         </div>
 
         {/* EDIT ROOM DETAILS MODAL */}
@@ -2177,57 +2586,29 @@ export default function RoomDetail() {
         {/* BILLING HISTORY MODAL / VIEW */}
         {showBillingHistory && (
           <div
-            style={{
-              position: 'fixed',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: 'rgba(15, 23, 42, 0.65)',
-              backdropFilter: 'blur(3px)',
-              zIndex: 100,
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'flex-end',
-            }}
-            onClick={() => setShowBillingHistory(false)}
+            className="billing-history-overlay"
+            onClick={closeBillingHistoryModal}
           >
             <div
-              style={{
-                width: '100%',
-                maxWidth: '520px',
-                maxHeight: '90vh',
-                backgroundColor: '#F8FAFC',
-                borderTopLeftRadius: '24px',
-                borderTopRightRadius: '24px',
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-                boxShadow: '0 -10px 40px rgba(0,0,0,0.2)',
-              }}
+              className="billing-history-modal"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Modal Header */}
               <div
                 style={{
-                  padding: '16px 20px',
+                  padding: '12px 16px',
                   backgroundColor: '#FFFFFF',
                   borderBottom: '1px solid var(--color-border)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
+                  flexShrink: 0,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (isEditingHistory) {
-                        setIsEditingHistory(false);
-                      } else {
-                        setShowBillingHistory(false);
-                      }
-                    }}
+                    onClick={handleBackFromHistoryModal}
                     className="icon-btn-header"
                     style={{ border: 'none', background: '#F1F5F9', cursor: 'pointer', borderRadius: '8px', padding: '6px' }}
                     aria-label="Back"
@@ -2269,10 +2650,7 @@ export default function RoomDetail() {
                   )}
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowBillingHistory(false);
-                      setIsEditingHistory(false);
-                    }}
+                    onClick={closeBillingHistoryModal}
                     style={{
                       border: 'none',
                       background: '#F1F5F9',
@@ -2304,324 +2682,650 @@ export default function RoomDetail() {
                 }}
               >
                 {isEditingHistory ? (
-                  /* ================= HISTORICAL RECORDS EDITING MODE ================= */
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    {/* Guidance / Info Banner */}
-                    <div
-                      style={{
-                        backgroundColor: '#EFF6FF',
-                        border: '1px solid #BFDBFE',
-                        borderRadius: '12px',
-                        padding: '12px 14px',
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        gap: '10px',
-                      }}
-                    >
-                      <AlertCircle size={18} color="#2563EB" style={{ flexShrink: 0, marginTop: '2px' }} />
-                      <div style={{ fontSize: '12px', color: '#1E40AF', lineHeight: '1.4' }}>
-                        <strong>Historical Meter & Rent Ledger:</strong> Edit or enter past readings, rents, and payments. The current reading of each month automatically carries over to the next month.
-                      </div>
-                    </div>
+                  /* ================= EDITABLE CARD VIEW MODE ================= */
+                  (() => {
+                    const editableRows = computeEditableHistoryRows(historyFormRecords, historyOpeningType, historyOpeningAmount).map((row) => ({
+                      ...row,
+                      cycleYear: resolveBillingCycleYear(row),
+                    }));
+                    const editableYears = Array.from(
+                      new Set(editableRows.map((r) => r.cycleYear).filter(Boolean))
+                    ).sort((a, b) => a - b);
+                    const editableCountsByYear = editableRows.reduce((acc, r) => {
+                      if (r.cycleYear) acc[r.cycleYear] = (acc[r.cycleYear] || 0) + 1;
+                      return acc;
+                    }, {});
+                    const activeEditYear =
+                      selectedHistoryYear !== null && editableYears.includes(selectedHistoryYear)
+                        ? selectedHistoryYear
+                        : editableYears.length > 0
+                        ? editableYears[editableYears.length - 1]
+                        : null;
+                    const visibleEditableRows =
+                      activeEditYear !== null
+                        ? editableRows.filter((r) => r.cycleYear === activeEditYear)
+                        : editableRows;
 
-                    {/* Month Editor Cards */}
-                    {historyFormRecords.map((rec, idx) => {
-                      const prevVal = rec.prevReading !== '' && rec.prevReading !== null ? Number(rec.prevReading) : null;
-                      const currVal = rec.currReading !== '' && rec.currReading !== null ? Number(rec.currReading) : null;
-                      const units = prevVal !== null && currVal !== null ? Math.max(0, currVal - prevVal) : 0;
-                      const rentVal = Number(rec.monthlyRent || 0);
-                      const rateVal = Number(rec.electricityRate || 0);
-                      const elecVal = Math.round(units * rateVal);
-                      const totalBillVal = rentVal + elecVal;
-                      const recVal = rec.amountReceived !== '' && rec.amountReceived !== null ? Number(rec.amountReceived) : null;
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        {/* Header Bar + Top Controls */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--color-text-main)' }}>
+                              {activeEditYear ? `${activeEditYear} ` : ''}Editable Ledger Cards ({visibleEditableRows.length})
+                            </span>
+                            <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 500 }}>
+                              Edits sync across Bills, Meter, Payments &amp; Tenant Balance
+                            </span>
+                          </div>
 
-                      let statusBadge = null;
-                      if (recVal !== null) {
-                        const diff = recVal - totalBillVal;
-                        if (diff === 0) {
-                          statusBadge = <span style={{ backgroundColor: '#DCFCE7', color: '#166534', padding: '2px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 800 }}>Settled (₹0)</span>;
-                        } else if (diff > 0) {
-                          statusBadge = <span style={{ backgroundColor: '#EFF6FF', color: '#1D4ED8', padding: '2px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 800 }}>Advance ₹{diff.toLocaleString('en-IN')}</span>;
-                        } else {
-                          statusBadge = <span style={{ backgroundColor: '#FEE2E2', color: '#991B1B', padding: '2px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 800 }}>Due ₹{Math.abs(diff).toLocaleString('en-IN')}</span>;
-                        }
-                      }
+                          <button
+                            type="button"
+                            onClick={handleAddMonth}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              backgroundColor: '#EFF6FF',
+                              color: 'var(--color-interactive)',
+                              border: '1px solid #BFDBFE',
+                              borderRadius: '8px',
+                              padding: '5px 11px',
+                              fontSize: '12px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <Plus size={14} />
+                            <span>Add Month</span>
+                          </button>
+                        </div>
 
-                      return (
-                        <div
-                          key={rec.key || idx}
-                          style={{
-                            backgroundColor: '#FFFFFF',
-                            border: '1px solid var(--color-border)',
-                            borderRadius: '16px',
-                            padding: '14px',
-                            boxShadow: 'var(--shadow-subtle)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '12px',
-                          }}
-                        >
-                          {/* Card Header: Month Name & Delete */}
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <span
+                        {editableYears.length > 0 && (
+                          <div>
+                            {renderYearTabs(editableYears, activeEditYear, setSelectedHistoryYear, editableCountsByYear)}
+                          </div>
+                        )}
+
+                        {/* Same Card View 2-Col Desktop / 1-Col Mobile Grid with Inline Editable Fields */}
+                        <div className="page-cards-grid" style={{ flexShrink: 0 }}>
+                          {visibleEditableRows.map((row) => {
+                            const idx = row.index;
+                            const isDiary = Boolean(row.isDiaryRecord);
+                            return (
+                              <div
+                                key={row.key || idx}
                                 style={{
-                                  backgroundColor: '#F1F5F9',
-                                  color: '#334155',
-                                  borderRadius: '6px',
-                                  padding: '2px 8px',
-                                  fontSize: '11px',
-                                  fontWeight: 800,
+                                  backgroundColor: '#FFFFFF',
+                                  border: '1px solid var(--color-border)',
+                                  borderRadius: '16px',
+                                  padding: '16px',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '12px',
+                                  boxShadow: 'var(--shadow-subtle)',
                                 }}
                               >
-                                #{idx + 1}
-                              </span>
-                              <input
-                                type="text"
-                                value={rec.name}
-                                onChange={(e) => handleUpdateRecordField(idx, 'name', e.target.value)}
-                                placeholder="e.g. July 2026"
-                                style={{
-                                  fontSize: '14px',
-                                  fontWeight: 800,
-                                  color: 'var(--color-text-main)',
-                                  border: '1px solid #CBD5E1',
-                                  borderRadius: '6px',
-                                  padding: '4px 8px',
-                                  backgroundColor: '#F8FAFC',
-                                  outline: 'none',
-                                  maxWidth: '160px',
-                                }}
-                              />
-                            </div>
+                                {/* Card Header: Month Name, Record Type Badge, Closing Pill & Remove */}
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 190px', minWidth: 0 }}>
+                                    <span
+                                      style={{
+                                        backgroundColor: '#F1F5F9',
+                                        color: '#334155',
+                                        borderRadius: '6px',
+                                        padding: '2px 7px',
+                                        fontSize: '11px',
+                                        fontWeight: 800,
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      #{idx + 1}
+                                    </span>
+                                    <input
+                                      type="text"
+                                      value={row.name}
+                                      onChange={(e) => handleUpdateRecordField(idx, 'name', e.target.value)}
+                                      placeholder="e.g. January-February 2026"
+                                      style={{
+                                        fontSize: '13.5px',
+                                        fontWeight: 800,
+                                        color: 'var(--color-text-main)',
+                                        border: '1px solid #CBD5E1',
+                                        borderRadius: '8px',
+                                        padding: '4px 8px',
+                                        backgroundColor: '#F8FAFC',
+                                        outline: 'none',
+                                        width: '100%',
+                                        minWidth: 0,
+                                      }}
+                                    />
+                                  </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              {statusBadge}
-                              {historyFormRecords.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveMonth(idx)}
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: 'auto', flexShrink: 0 }}>
+                                    {isDiary ? (
+                                      <span
+                                        style={{
+                                          fontSize: '9.5px',
+                                          fontWeight: 800,
+                                          color: '#166534',
+                                          backgroundColor: '#DCFCE7',
+                                          padding: '2px 6px',
+                                          borderRadius: '6px',
+                                          border: '1px solid #BBF7D0',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '3px',
+                                          whiteSpace: 'nowrap',
+                                        }}
+                                      >
+                                        <BookOpen size={10} />
+                                        <span>Diary Record</span>
+                                      </span>
+                                    ) : (
+                                      <span
+                                        style={{
+                                          fontSize: '9.5px',
+                                          fontWeight: 800,
+                                          color: '#1D4ED8',
+                                          backgroundColor: '#EFF6FF',
+                                          padding: '2px 6px',
+                                          borderRadius: '6px',
+                                          border: '1px solid #DBEAFE',
+                                          whiteSpace: 'nowrap',
+                                        }}
+                                      >
+                                        {row.invoiceNumber || 'System Bill'}
+                                      </span>
+                                    )}
+
+                                    <span
+                                      style={{
+                                        backgroundColor: row.closingBg,
+                                        color: row.closingColor,
+                                        borderRadius: '9999px',
+                                        padding: '3px 9px',
+                                        fontSize: '10.5px',
+                                        fontWeight: 800,
+                                        border: isDiary && row.closingStatus === 'DIARY_SETTLED' ? '1px solid #BBF7D0' : 'none',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '3px',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      {isDiary && row.closingStatus === 'DIARY_SETTLED' && <Check size={10} strokeWidth={3} />}
+                                      <span>{row.closingText}</span>
+                                    </span>
+
+                                    {historyFormRecords.length > 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveMonth(idx)}
+                                        style={{
+                                          border: 'none',
+                                          background: '#FEE2E2',
+                                          color: '#DC2626',
+                                          borderRadius: '6px',
+                                          padding: '5px 7px',
+                                          cursor: 'pointer',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                        }}
+                                        title="Remove Month"
+                                      >
+                                        <Trash2 size={13} />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* 1. Meter Reading Section (Editable Card View) */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                    Meter Reading
+                                  </div>
+                                  <div
+                                    style={{
+                                      backgroundColor: '#F8FAFC',
+                                      borderRadius: '10px',
+                                      padding: '10px 12px',
+                                      display: 'grid',
+                                      gridTemplateColumns: '1fr 1fr 1fr',
+                                      gap: '8px',
+                                      border: '1px solid #E2E8F0',
+                                      alignItems: 'center',
+                                    }}
+                                  >
+                                    <div>
+                                      <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginBottom: '3px' }}>Previous</div>
+                                      <input
+                                        type="number"
+                                        value={row.prevReading}
+                                        onChange={(e) => handleUpdateRecordField(idx, 'prevReading', e.target.value)}
+                                        placeholder="-"
+                                        className="tabular-nums"
+                                        style={{
+                                          width: '100%',
+                                          padding: '5px 8px',
+                                          borderRadius: '7px',
+                                          border: '1px solid #CBD5E1',
+                                          backgroundColor: '#FFFFFF',
+                                          fontSize: '13px',
+                                          fontWeight: 800,
+                                          outline: 'none',
+                                          boxSizing: 'border-box',
+                                        }}
+                                      />
+                                    </div>
+                                    <div>
+                                      <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginBottom: '3px' }}>Current</div>
+                                      <input
+                                        type="number"
+                                        value={row.currReading}
+                                        onChange={(e) => handleUpdateRecordField(idx, 'currReading', e.target.value)}
+                                        placeholder="-"
+                                        className="tabular-nums"
+                                        style={{
+                                          width: '100%',
+                                          padding: '5px 8px',
+                                          borderRadius: '7px',
+                                          border: '1px solid #CBD5E1',
+                                          backgroundColor: '#FFFFFF',
+                                          fontSize: '13px',
+                                          fontWeight: 800,
+                                          outline: 'none',
+                                          boxSizing: 'border-box',
+                                        }}
+                                      />
+                                    </div>
+                                    <div>
+                                      <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginBottom: '3px' }}>Consumed</div>
+                                      <div className="tabular-nums" style={{ fontSize: '13.5px', fontWeight: 800, color: 'var(--color-interactive)', padding: '5px 0' }}>
+                                        {Math.round(row.units)} units
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* 2. Billing Section (Editable Card View) */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                    Billing
+                                  </div>
+                                  <div
+                                    style={{
+                                      backgroundColor: '#F8FAFC',
+                                      borderRadius: '10px',
+                                      padding: '10px 12px',
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      gap: '6px',
+                                      border: '1px solid #E2E8F0',
+                                      fontSize: '12px',
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', color: '#64748B' }}>
+                                      <span>Monthly Rent:</span>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', backgroundColor: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: '7px', padding: '3px 8px', width: '116px' }}>
+                                        <span style={{ fontWeight: 700, color: '#64748B' }}>₹</span>
+                                        <input
+                                          type="number"
+                                          value={row.monthlyRent}
+                                          onChange={(e) => handleUpdateRecordField(idx, 'monthlyRent', e.target.value)}
+                                          className="tabular-nums"
+                                          style={{
+                                            width: '100%',
+                                            border: 'none',
+                                            outline: 'none',
+                                            textAlign: 'right',
+                                            fontSize: '12.5px',
+                                            fontWeight: 700,
+                                            color: 'var(--color-text-main)',
+                                            backgroundColor: 'transparent',
+                                          }}
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', color: '#64748B' }}>
+                                      <span>Electricity Rate:</span>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', backgroundColor: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: '7px', padding: '3px 8px', width: '116px' }}>
+                                        <span style={{ fontWeight: 700, color: '#64748B' }}>₹</span>
+                                        <input
+                                          type="number"
+                                          step="0.5"
+                                          value={row.electricityRate}
+                                          onChange={(e) => handleUpdateRecordField(idx, 'electricityRate', e.target.value)}
+                                          className="tabular-nums"
+                                          style={{
+                                            width: '100%',
+                                            border: 'none',
+                                            outline: 'none',
+                                            textAlign: 'right',
+                                            fontSize: '12.5px',
+                                            fontWeight: 700,
+                                            color: 'var(--color-text-main)',
+                                            backgroundColor: 'transparent',
+                                          }}
+                                        />
+                                        <span style={{ fontSize: '10.5px', color: '#64748B', whiteSpace: 'nowrap' }}>/u</span>
+                                      </div>
+                                    </div>
+
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748B' }}>
+                                      <span>Electricity ({Math.round(row.units)} units):</span>
+                                      <span className="tabular-nums" style={{ fontWeight: 700, color: 'var(--color-text-main)' }}>
+                                        ₹{row.elec.toLocaleString('en-IN')}
+                                      </span>
+                                    </div>
+
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        fontWeight: 800,
+                                        color: 'var(--color-text-main)',
+                                        borderTop: '1px dashed #CBD5E1',
+                                        paddingTop: '6px',
+                                        marginTop: '2px',
+                                      }}
+                                    >
+                                      <span>Total Bill:</span>
+                                      <span className="tabular-nums" style={{ color: 'var(--color-interactive)', fontSize: '13.5px' }}>
+                                        ₹{row.totalBill.toLocaleString('en-IN')}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* 3. Payment & Balance Section (Editable Card View) */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                    Payment &amp; Balance
+                                  </div>
+                                  <div
+                                    style={{
+                                      backgroundColor: '#F8FAFC',
+                                      borderRadius: '10px',
+                                      padding: '10px 12px',
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      gap: '6px',
+                                      border: '1px solid #E2E8F0',
+                                      fontSize: '12px',
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', color: '#64748B' }}>
+                                      <span>Previous Balance:</span>
+                                      {idx === 0 ? (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                          <select
+                                            value={historyOpeningType}
+                                            onChange={(e) => {
+                                              const val = e.target.value;
+                                              setHistoryOpeningType(val);
+                                              if (val === 'NONE') setHistoryOpeningAmount('');
+                                            }}
+                                            style={{
+                                              border: '1px solid #CBD5E1',
+                                              borderRadius: '6px',
+                                              backgroundColor: '#FFFFFF',
+                                              padding: '3px 6px',
+                                              fontSize: '11.5px',
+                                              fontWeight: 700,
+                                              color: 'var(--color-text-main)',
+                                              outline: 'none',
+                                            }}
+                                          >
+                                            <option value="NONE">None</option>
+                                            <option value="DUE">Due</option>
+                                            <option value="ADVANCE">Advance</option>
+                                          </select>
+                                          {historyOpeningType !== 'NONE' && (
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '2px', backgroundColor: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: '6px', padding: '3px 6px', width: '76px' }}>
+                                              <span style={{ fontSize: '11px', fontWeight: 700 }}>₹</span>
+                                              <input
+                                                type="number"
+                                                value={historyOpeningAmount}
+                                                onChange={(e) => setHistoryOpeningAmount(e.target.value)}
+                                                placeholder="0"
+                                                className="tabular-nums"
+                                                style={{
+                                                  width: '100%',
+                                                  border: 'none',
+                                                  outline: 'none',
+                                                  textAlign: 'right',
+                                                  fontSize: '12px',
+                                                  fontWeight: 700,
+                                                  backgroundColor: 'transparent',
+                                                }}
+                                              />
+                                            </div>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <span className="tabular-nums" style={{ fontWeight: 700, color: row.prevDue > 0 ? '#DC2626' : row.prevAdv > 0 ? '#166534' : 'var(--color-text-main)' }}>
+                                          {row.prevBalanceText}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748B' }}>
+                                      <span>Amount Payable:</span>
+                                      <span className="tabular-nums" style={{ fontWeight: 800, color: 'var(--color-text-main)' }}>
+                                        ₹{row.amountPayable.toLocaleString('en-IN')}
+                                      </span>
+                                    </div>
+
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', color: '#64748B' }}>
+                                      <span>Amount Received:</span>
+                                      {row.isCombinedCovered ? (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                          <span
+                                            style={{
+                                              backgroundColor: '#EFF6FF',
+                                              color: '#1D4ED8',
+                                              border: '1px solid #DBEAFE',
+                                              borderRadius: '6px',
+                                              padding: '3px 8px',
+                                              fontSize: '11px',
+                                              fontWeight: 800,
+                                            }}
+                                          >
+                                            Covered
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              handleUpdateRecordField(idx, 'isCombinedCovered', false);
+                                              handleUpdateRecordField(idx, 'paymentCoveredBy', '');
+                                            }}
+                                            style={{
+                                              border: 'none',
+                                              background: '#F1F5F9',
+                                              color: '#475569',
+                                              borderRadius: '6px',
+                                              padding: '3px 7px',
+                                              fontSize: '10.5px',
+                                              fontWeight: 700,
+                                              cursor: 'pointer',
+                                            }}
+                                          >
+                                            Enter ₹
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                          {isDiary && (row.amountReceived === '' || row.amountReceived === null || Number(row.amountReceived) === 0) && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                handleUpdateRecordField(idx, 'isCombinedCovered', true);
+                                                handleUpdateRecordField(idx, 'amountReceived', '');
+                                                if (!row.paymentCoveredBy) {
+                                                  handleUpdateRecordField(idx, 'paymentCoveredBy', 'Combined Payment');
+                                                }
+                                              }}
+                                              style={{
+                                                border: '1px solid #DBEAFE',
+                                                background: '#EFF6FF',
+                                                color: '#1D4ED8',
+                                                borderRadius: '6px',
+                                                padding: '3px 7px',
+                                                fontSize: '10px',
+                                                fontWeight: 700,
+                                                cursor: 'pointer',
+                                                whiteSpace: 'nowrap',
+                                              }}
+                                              title="Mark as covered in combined payment"
+                                            >
+                                              + Covered
+                                            </button>
+                                          )}
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', backgroundColor: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: '7px', padding: '3px 8px', width: '116px' }}>
+                                            <span style={{ fontWeight: 700, color: '#16A34A' }}>₹</span>
+                                            <input
+                                              type="number"
+                                              placeholder="Not Received"
+                                              value={row.amountReceived}
+                                              onChange={(e) => handleUpdateRecordField(idx, 'amountReceived', e.target.value)}
+                                              className="tabular-nums"
+                                              style={{
+                                                width: '100%',
+                                                border: 'none',
+                                                outline: 'none',
+                                                textAlign: 'right',
+                                                fontSize: '12px',
+                                                fontWeight: 800,
+                                                color: '#16A34A',
+                                                backgroundColor: 'transparent',
+                                              }}
+                                            />
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', color: '#64748B' }}>
+                                      <span>{row.isCombinedCovered ? 'Covered Date / By:' : 'Payment Date:'}</span>
+                                      {row.isCombinedCovered ? (
+                                        <input
+                                          type="text"
+                                          placeholder="e.g. 26/06/2026 (₹3,571)"
+                                          value={row.paymentCoveredBy || ''}
+                                          onChange={(e) => handleUpdateRecordField(idx, 'paymentCoveredBy', e.target.value)}
+                                          style={{
+                                            width: '146px',
+                                            border: '1px solid #BFDBFE',
+                                            borderRadius: '7px',
+                                            backgroundColor: '#FFFFFF',
+                                            padding: '3px 8px',
+                                            textAlign: 'right',
+                                            fontSize: '11.5px',
+                                            fontWeight: 700,
+                                            color: '#1D4ED8',
+                                            outline: 'none',
+                                          }}
+                                        />
+                                      ) : (
+                                        <input
+                                          type="text"
+                                          placeholder="Not Received"
+                                          value={row.paymentDate}
+                                          onChange={(e) => handleUpdateRecordField(idx, 'paymentDate', e.target.value)}
+                                          style={{
+                                            width: '126px',
+                                            border: '1px solid #CBD5E1',
+                                            borderRadius: '7px',
+                                            backgroundColor: '#FFFFFF',
+                                            padding: '3px 8px',
+                                            textAlign: 'right',
+                                            fontSize: '12px',
+                                            fontWeight: 600,
+                                            color: 'var(--color-text-main)',
+                                            outline: 'none',
+                                          }}
+                                        />
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* 4. Closing Balance Banner (Interactive for Diary Records, Auto for System Bills) */}
+                                <div
                                   style={{
-                                    border: 'none',
-                                    background: '#FEE2E2',
-                                    color: '#DC2626',
-                                    borderRadius: '6px',
-                                    padding: '6px 8px',
-                                    cursor: 'pointer',
+                                    backgroundColor: row.closingBg,
+                                    border: `1px solid ${row.closingStatus === 'DUE' ? '#FECACA' : row.closingStatus === 'ADVANCE' ? '#DBEAFE' : '#BBF7D0'}`,
+                                    borderRadius: '10px',
+                                    padding: '9px 12px',
                                     display: 'flex',
+                                    justifyContent: 'space-between',
                                     alignItems: 'center',
-                                    justifyContent: 'center',
+                                    gap: '8px',
+                                    marginTop: 'auto',
                                   }}
-                                  title="Remove Month"
                                 >
-                                  <Trash2 size={14} />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* 1. Meter Reading Inputs */}
-                          <div style={{ backgroundColor: '#F8FAFC', borderRadius: '12px', padding: '10px 12px', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                Meter Reading
-                              </span>
-                              <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--color-interactive)' }}>
-                                {units} Units Consumed
-                              </span>
-                            </div>
-
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                              <div>
-                                <label style={{ display: 'block', fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginBottom: '4px' }}>
-                                  Previous Reading
-                                </label>
-                                <input
-                                  type="number"
-                                  value={rec.prevReading}
-                                  onChange={(e) => handleUpdateRecordField(idx, 'prevReading', e.target.value)}
-                                  placeholder="0"
-                                  style={{
-                                    width: '100%',
-                                    padding: '8px 10px',
-                                    borderRadius: '8px',
-                                    border: '1px solid var(--color-border)',
-                                    fontSize: '13px',
-                                    fontWeight: 700,
-                                    outline: 'none',
-                                    backgroundColor: '#FFFFFF',
-                                    boxSizing: 'border-box',
-                                  }}
-                                />
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <span style={{ fontSize: '12px', fontWeight: 700, color: row.closingColor }}>
+                                      Closing Balance:
+                                    </span>
+                                    {isDiary && (
+                                      <select
+                                        value={row.closingMode || 'AUTO'}
+                                        onChange={(e) => handleUpdateRecordField(idx, 'closingMode', e.target.value)}
+                                        style={{
+                                          border: '1px solid rgba(15, 23, 42, 0.15)',
+                                          borderRadius: '6px',
+                                          backgroundColor: '#FFFFFF',
+                                          padding: '2px 6px',
+                                          fontSize: '10.5px',
+                                          fontWeight: 700,
+                                          color: '#334155',
+                                          outline: 'none',
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        <option value="DIARY_SETTLED">Diary Settled</option>
+                                        <option value="AUTO">Auto Calc</option>
+                                      </select>
+                                    )}
+                                  </div>
+                                  <span className="tabular-nums" style={{ fontSize: '13.5px', fontWeight: 900, color: row.closingColor }}>
+                                    {row.closingText}
+                                  </span>
+                                </div>
                               </div>
-                              <div>
-                                <label style={{ display: 'block', fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginBottom: '4px' }}>
-                                  Current Reading
-                                </label>
-                                <input
-                                  type="number"
-                                  value={rec.currReading}
-                                  onChange={(e) => handleUpdateRecordField(idx, 'currReading', e.target.value)}
-                                  placeholder="0"
-                                  style={{
-                                    width: '100%',
-                                    padding: '8px 10px',
-                                    borderRadius: '8px',
-                                    border: '1px solid var(--color-border)',
-                                    fontSize: '13px',
-                                    fontWeight: 700,
-                                    outline: 'none',
-                                    backgroundColor: '#FFFFFF',
-                                    boxSizing: 'border-box',
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* 2. Rent & Electricity Rate Inputs */}
-                          <div style={{ backgroundColor: '#F8FAFC', borderRadius: '12px', padding: '10px 12px', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                Charges & Total Bill
-                              </span>
-                              <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--color-text-main)' }}>
-                                Total: ₹{totalBillVal.toLocaleString('en-IN')}
-                              </span>
-                            </div>
-
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                              <div>
-                                <label style={{ display: 'block', fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginBottom: '4px' }}>
-                                  Monthly Rent (₹)
-                                </label>
-                                <input
-                                  type="number"
-                                  value={rec.monthlyRent}
-                                  onChange={(e) => handleUpdateRecordField(idx, 'monthlyRent', e.target.value)}
-                                  style={{
-                                    width: '100%',
-                                    padding: '8px 10px',
-                                    borderRadius: '8px',
-                                    border: '1px solid var(--color-border)',
-                                    fontSize: '13px',
-                                    fontWeight: 700,
-                                    outline: 'none',
-                                    backgroundColor: '#FFFFFF',
-                                    boxSizing: 'border-box',
-                                  }}
-                                />
-                              </div>
-                              <div>
-                                <label style={{ display: 'block', fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginBottom: '4px' }}>
-                                  Elec Rate (₹/unit)
-                                </label>
-                                <input
-                                  type="number"
-                                  step="0.5"
-                                  value={rec.electricityRate}
-                                  onChange={(e) => handleUpdateRecordField(idx, 'electricityRate', e.target.value)}
-                                  style={{
-                                    width: '100%',
-                                    padding: '8px 10px',
-                                    borderRadius: '8px',
-                                    border: '1px solid var(--color-border)',
-                                    fontSize: '13px',
-                                    fontWeight: 700,
-                                    outline: 'none',
-                                    backgroundColor: '#FFFFFF',
-                                    boxSizing: 'border-box',
-                                  }}
-                                />
-                              </div>
-                            </div>
-                            <div style={{ fontSize: '11px', color: '#64748B', display: 'flex', justifyContent: 'space-between' }}>
-                              <span>Elec: {units} × ₹{rateVal} = ₹{elecVal.toLocaleString('en-IN')}</span>
-                              <span>Rent: ₹{rentVal.toLocaleString('en-IN')}</span>
-                            </div>
-                          </div>
-
-                          {/* 3. Payment Received & Date */}
-                          <div style={{ backgroundColor: '#F8FAFC', borderRadius: '12px', padding: '10px 12px', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                            <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                              Payment Collected
-                            </span>
-
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                              <div>
-                                <label style={{ display: 'block', fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginBottom: '4px' }}>
-                                  Amount Received (₹)
-                                </label>
-                                <input
-                                  type="number"
-                                  placeholder={String(totalBillVal)}
-                                  value={rec.amountReceived}
-                                  onChange={(e) => handleUpdateRecordField(idx, 'amountReceived', e.target.value)}
-                                  style={{
-                                    width: '100%',
-                                    padding: '8px 10px',
-                                    borderRadius: '8px',
-                                    border: '1px solid var(--color-border)',
-                                    fontSize: '13px',
-                                    fontWeight: 700,
-                                    outline: 'none',
-                                    backgroundColor: '#FFFFFF',
-                                    boxSizing: 'border-box',
-                                  }}
-                                />
-                              </div>
-                              <div>
-                                <label style={{ display: 'block', fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginBottom: '4px' }}>
-                                  Payment Date
-                                </label>
-                                <input
-                                  type="text"
-                                  placeholder="e.g. 10 Sep 2026"
-                                  value={rec.paymentDate}
-                                  onChange={(e) => handleUpdateRecordField(idx, 'paymentDate', e.target.value)}
-                                  style={{
-                                    width: '100%',
-                                    padding: '8px 10px',
-                                    borderRadius: '8px',
-                                    border: '1px solid var(--color-border)',
-                                    fontSize: '13px',
-                                    fontWeight: 600,
-                                    outline: 'none',
-                                    backgroundColor: '#FFFFFF',
-                                    boxSizing: 'border-box',
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          </div>
+                            );
+                          })}
                         </div>
-                      );
-                    })}
 
-                    {/* Add Month Button */}
-                    <button
-                      type="button"
-                      onClick={handleAddMonth}
-                      style={{
-                        backgroundColor: '#FFFFFF',
-                        border: '1px dashed #94A3B8',
-                        borderRadius: '12px',
-                        padding: '12px',
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        color: 'var(--color-interactive)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        transition: 'background-color 0.15s ease',
-                      }}
-                    >
-                      <Plus size={16} />
-                      <span>Add Another Month</span>
-                    </button>
-                  </div>
+                        {/* Add Month Button */}
+                        <button
+                          type="button"
+                          onClick={handleAddMonth}
+                          style={{
+                            backgroundColor: '#FFFFFF',
+                            border: '1px dashed #94A3B8',
+                            borderRadius: '12px',
+                            padding: '11px',
+                            fontSize: '13px',
+                            fontWeight: 700,
+                            color: 'var(--color-interactive)',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '6px',
+                          }}
+                        >
+                          <Plus size={16} />
+                          <span>Add Another Month</span>
+                        </button>
+                      </div>
+                    );
+                  })()
                 ) : (
                   /* ================= READ-ONLY VIEW MODE ================= */
                   <>
@@ -2630,27 +3334,28 @@ export default function RoomDetail() {
                       style={{
                         backgroundColor: '#FFFFFF',
                         border: '1px solid var(--color-border)',
-                        borderRadius: '16px',
-                        padding: '14px 16px',
+                        borderRadius: '14px',
+                        padding: '12px 14px',
                         boxShadow: 'var(--shadow-subtle)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: '10px',
+                        flexShrink: 0,
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <Zap size={16} color="var(--color-interactive)" />
+                          <Zap size={15} color="var(--color-interactive)" />
                           <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--color-text-main)' }}>
-                            {roomData.submeter?.id || `#E-${roomData.roomNumber}`}
+                            Submeter Reading
                           </span>
                         </div>
                         <span
                           style={{
                             backgroundColor: '#DCFCE7',
                             color: '#166534',
-                            borderRadius: '6px',
-                            padding: '2px 8px',
+                            borderRadius: '9999px',
+                            padding: '2px 9px',
                             fontSize: '11px',
                             fontWeight: 800,
                           }}
@@ -2659,55 +3364,27 @@ export default function RoomDetail() {
                         </span>
                       </div>
 
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
-                        <div style={{ backgroundColor: '#EFF6FF', borderRadius: '10px', padding: '8px 10px' }}>
-                          <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>Initial Reading</div>
-                          <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 800, marginTop: '2px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
+                        <div style={{ backgroundColor: '#F8FAFC', borderRadius: '10px', padding: '8px 10px', border: '1px solid #E2E8F0' }}>
+                          <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600, whiteSpace: 'nowrap' }}>Initial</div>
+                          <div className="tabular-nums" style={{ fontSize: '14.5px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
                             {initialReading !== null ? Math.round(initialReading) : '-'}
                           </div>
                         </div>
-                        <div style={{ backgroundColor: '#EFF6FF', borderRadius: '10px', padding: '8px 10px' }}>
-                          <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>Current Reading</div>
-                          <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 800, marginTop: '2px' }}>
+                        <div style={{ backgroundColor: '#EFF6FF', borderRadius: '10px', padding: '8px 10px', border: '1px solid #DBEAFE' }}>
+                          <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600, whiteSpace: 'nowrap' }}>Current</div>
+                          <div className="tabular-nums" style={{ fontSize: '14.5px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
                             {currentReading !== null ? Math.round(currentReading) : '-'}
                           </div>
                         </div>
-                        <div style={{ backgroundColor: '#F8FAFC', borderRadius: '10px', padding: '8px 10px', border: '1px solid var(--color-border)' }}>
-                          <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>Tenant Joined</div>
-                          <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--color-text-main)', marginTop: '4px', whiteSpace: 'nowrap' }}>
+                        <div style={{ backgroundColor: '#F8FAFC', borderRadius: '10px', padding: '8px 10px', border: '1px solid #E2E8F0' }}>
+                          <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600, whiteSpace: 'nowrap' }}>Joined</div>
+                          <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--color-text-main)', marginTop: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {roomData.currentTenant?.joinedDate || 'Recently'}
                           </div>
                         </div>
                       </div>
                     </div>
-
-                    {/* Baseline Move-in Reading Card (if initialReading exists) */}
-                    {initialReading !== null && (
-                      <div
-                        style={{
-                          backgroundColor: '#FFFFFF',
-                          border: '1px solid var(--color-border)',
-                          borderRadius: '14px',
-                          padding: '12px 14px',
-                          boxShadow: 'var(--shadow-subtle)',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <div>
-                          <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--color-text-main)' }}>
-                            Initial Move-in Reading
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
-                            Tenant Onboarding Baseline
-                          </div>
-                        </div>
-                        <div className="tabular-nums" style={{ fontSize: '14px', fontWeight: 800, color: 'var(--color-interactive)' }}>
-                          Reading: {Math.round(initialReading)}
-                        </div>
-                      </div>
-                    )}
 
                     {/* Chronological Historical Month Cards */}
                     {(!billsWithLedger || billsWithLedger.length === 0) ? (
@@ -2773,32 +3450,14 @@ export default function RoomDetail() {
                     ) : (
                       <>
                         {/* View Switcher: Excel Table vs Cards */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 0 2px 0' }}>
-                          <span style={{ fontSize: '12.5px', fontWeight: 800, color: 'var(--color-text-main)' }}>
-                            Ledger Records ({billsWithLedger.length})
-                          </span>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', margin: '2px 0 0 0', flexShrink: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '12.5px', fontWeight: 800, color: 'var(--color-text-main)' }}>
+                              Ledger Records ({filteredYearBills.length})
+                            </span>
+                            {renderYearTabs(availableHistoryYears, activeHistoryYear, setSelectedHistoryYear, historyCountsByYear)}
+                          </div>
                           <div style={{ display: 'flex', backgroundColor: '#F1F5F9', padding: '3px', borderRadius: '8px', gap: '3px', border: '1px solid #E2E8F0' }}>
-                            <button
-                              type="button"
-                              onClick={() => setHistoryViewMode('table')}
-                              style={{
-                                border: 'none',
-                                padding: '4px 10px',
-                                borderRadius: '6px',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                backgroundColor: historyViewMode === 'table' ? '#FFFFFF' : 'transparent',
-                                color: historyViewMode === 'table' ? 'var(--color-interactive)' : '#64748B',
-                                boxShadow: historyViewMode === 'table' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                              }}
-                            >
-                              <Table size={12} />
-                              <span>Excel View</span>
-                            </button>
                             <button
                               type="button"
                               onClick={() => setHistoryViewMode('cards')}
@@ -2820,13 +3479,35 @@ export default function RoomDetail() {
                               <FileText size={12} />
                               <span>Card View</span>
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => setHistoryViewMode('table')}
+                              style={{
+                                border: 'none',
+                                padding: '4px 10px',
+                                borderRadius: '6px',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                backgroundColor: historyViewMode === 'table' ? '#FFFFFF' : 'transparent',
+                                color: historyViewMode === 'table' ? 'var(--color-interactive)' : '#64748B',
+                                boxShadow: historyViewMode === 'table' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                              }}
+                            >
+                              <Table size={12} />
+                              <span>Excel View</span>
+                            </button>
                           </div>
                         </div>
 
                         {historyViewMode === 'table' ? (
-                          renderExcelLedgerTable(billsWithLedger)
+                          renderExcelLedgerTable(filteredYearBills)
                         ) : (
-                          billsWithLedger.map((bill, bIdx) => {
+                          <div className="page-cards-grid" style={{ flexShrink: 0 }}>
+                          {filteredYearBills.map((bill, bIdx) => {
                             const isDiary = Boolean(bill.isDiaryRecord);
                             return (
                             <div
@@ -2846,7 +3527,10 @@ export default function RoomDetail() {
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                   <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--color-text-main)' }}>
-                                    {String(bill.billingPeriod || bill.name || `Month ${bIdx + 1}`).toUpperCase()}
+                                    {formatBillingPeriodLabel(
+                                      bill.billingPeriod || bill.name || `Month ${bIdx + 1}`,
+                                      bill.billingMonth
+                                    ).toUpperCase()}
                                   </span>
                                   {isDiary && (
                                     <span
@@ -3009,14 +3693,29 @@ export default function RoomDetail() {
                                 </div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748B' }}>
                                   <span>Amount Received:</span>
-                                  <span className="tabular-nums" style={{ fontWeight: 800, color: bill.hasReceived ? '#16A34A' : 'var(--color-text-main)' }}>
-                                    {bill.hasReceived ? `₹${bill.amountReceived.toLocaleString('en-IN')}` : '₹0'}
+                                  <span
+                                    className="tabular-nums"
+                                    style={{
+                                      fontWeight: 800,
+                                      color: bill.hasReceived ? '#16A34A' : bill.isCombinedCovered ? '#1D4ED8' : '#DC2626',
+                                    }}
+                                  >
+                                    {bill.hasReceived
+                                      ? `₹${bill.amountReceived.toLocaleString('en-IN')}`
+                                      : bill.isCombinedCovered
+                                      ? 'Covered'
+                                      : 'Not Received'}
                                   </span>
                                 </div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748B' }}>
-                                  <span>Payment Date:</span>
-                                  <span style={{ fontWeight: 600, color: 'var(--color-text-main)' }}>
-                                    {bill.paymentDate}
+                                  <span>{bill.isCombinedCovered ? 'Covered Date:' : 'Payment Date:'}</span>
+                                  <span
+                                    style={{
+                                      fontWeight: 600,
+                                      color: bill.isCombinedCovered ? '#1D4ED8' : (!bill.hasReceived && bill.paymentDate === 'Not Received') ? '#DC2626' : 'var(--color-text-main)',
+                                    }}
+                                  >
+                                    {bill.isCombinedCovered ? bill.paymentCoveredBy : bill.paymentDate}
                                   </span>
                                 </div>
                               </div>
@@ -3043,34 +3742,9 @@ export default function RoomDetail() {
                             </div>
                           </div>
                           );
-                        })
+                        })}
+                          </div>
                       )}
-
-                        {/* Edit or Add More Records CTA Button */}
-                        <div style={{ marginTop: '4px', marginBottom: '8px' }}>
-                          <button
-                            type="button"
-                            onClick={openHistoryEditor}
-                            style={{
-                              width: '100%',
-                              backgroundColor: '#FFFFFF',
-                              border: '1px solid #CBD5E1',
-                              borderRadius: '12px',
-                              padding: '12px',
-                              fontSize: '13px',
-                              fontWeight: 700,
-                              color: 'var(--color-interactive)',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: '6px',
-                            }}
-                          >
-                            <Pencil size={15} />
-                            <span>Edit or Add Historical Records</span>
-                          </button>
-                        </div>
                       </>
                     )}
                   </>
@@ -3091,7 +3765,7 @@ export default function RoomDetail() {
                 >
                   <button
                     type="button"
-                    onClick={() => setIsEditingHistory(false)}
+                    onClick={handleBackFromHistoryModal}
                     disabled={savingHistory}
                     style={{
                       flex: 1,

@@ -721,7 +721,7 @@ export default function BillCreator() {
                     </div>
                     <div>
                       <div style={{ fontSize: '14px', fontWeight: 700 }}>Past Arrears</div>
-                      <div style={{ fontSize: '11.5px', color: '#64748B' }}>Unpaid Previous Dues</div>
+                      <div style={{ fontSize: '11.5px', color: '#64748B' }}>{draftData?.arrearsMonth || 'Unpaid Previous Dues'}</div>
                     </div>
                   </div>
 

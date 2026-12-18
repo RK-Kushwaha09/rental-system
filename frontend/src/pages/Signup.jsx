@@ -8,9 +8,9 @@ import {
   ArrowRight,
   Clock,
   ChevronRight,
-  Building,
   CheckCircle2,
 } from 'lucide-react';
+import VasatiqLogo from '../components/VasatiqLogo';
 import AuthLayout from '../layouts/AuthLayout';
 import Button from '../components/Button';
 import Input from '../components/Input';
@@ -110,17 +110,17 @@ export default function Signup() {
             border: '1px solid #DBEAFE',
           }}
         >
-          {/* Subtle Home Watermark Graphic */}
+          {/* Subtle Brand Watermark Graphic */}
           <div
             style={{
               position: 'absolute',
-              right: '-10px',
-              bottom: '-15px',
-              opacity: 0.12,
+              right: '-6px',
+              bottom: '-10px',
+              opacity: 0.14,
               pointerEvents: 'none',
             }}
           >
-            <Building size={120} strokeWidth={1.5} color="#1D4ED8" />
+            <VasatiqLogo size={116} variant="light" />
           </div>
 
           <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -131,7 +131,7 @@ export default function Signup() {
                   alignItems: 'center',
                   gap: '6px',
                   backgroundColor: '#E0E7FE',
-                  color: '#3730A3',
+                  color: '#172D52',
                   borderRadius: '9999px',
                   padding: '3px 10px',
                   fontSize: '11px',
@@ -139,8 +139,8 @@ export default function Signup() {
                   letterSpacing: '0.04em',
                 }}
               >
-                <ShieldCheck size={14} />
-                RENTAL MANAGEMENT
+                <ShieldCheck size={14} color="#2563EB" />
+                PROPERTY MANAGEMENT PLATFORM
               </span>
             </div>
 
@@ -148,17 +148,17 @@ export default function Signup() {
               style={{
                 fontSize: '22px',
                 fontWeight: 800,
-                color: 'var(--color-text-main)',
+                color: '#172D52',
                 letterSpacing: '-0.02em',
                 lineHeight: '1.25',
               }}
             >
-              Create your RentManager <br />
-              Pro account
+              Create your Vasatiq <br />
+              account
             </h1>
 
             <p style={{ fontSize: '13px', color: 'var(--color-neutral)', fontWeight: 500 }}>
-              Simple rental management. Smarter billing.
+              Every Property. One Intelligent Platform.
             </p>
           </div>
         </div>
@@ -187,7 +187,7 @@ export default function Signup() {
               <label className="form-label">Mobile Number</label>
               <div className="input-container" style={{ paddingRight: '12px' }}>
                 <div className="badge-country">
-                  <span>🇮🇳</span>
+                  <span>IN</span>
                   <span>+91</span>
                 </div>
                 <input

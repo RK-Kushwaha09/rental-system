@@ -35,7 +35,12 @@ import {
 } from 'lucide-react';
 import { usePropertySetup } from '../context/PropertySetupContext';
 import { propertyAPI, tenantAPI } from '../services/api';
-import { getPrevious3CompletedMonths, getPastCompletedMonths, formatPaymentDateWithoutYear } from '../utils/dateUtils';
+import {
+  getPrevious3CompletedMonths,
+  getPastCompletedMonths,
+  formatBillingPeriodLabel,
+  formatPaymentDateWithoutYear,
+} from '../utils/dateUtils';
 
 export default function AddTenant() {
   const navigate = useNavigate();
@@ -55,6 +60,12 @@ export default function AddTenant() {
   const [selectedFloor, setSelectedFloor] = useState('Ground');
   const [monthlyRent, setMonthlyRent] = useState(defaultMonthlyRent || 0);
   const [electricityRate, setElectricityRate] = useState(defaultElectricityRate || 0);
+  const formatIsoToDdMmYyyy = (isoStr) => {
+    if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return '';
+    const [y, m, d] = isoStr.split('-');
+    return `${d}/${m}/${y}`;
+  };
+
   const [joiningDate, setJoiningDate] = useState(() => {
     const d = new Date();
     const y = d.getFullYear();
@@ -62,6 +73,15 @@ export default function AddTenant() {
     const day = String(d.getDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
   });
+  const [joiningDateInput, setJoiningDateInput] = useState(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${day}/${m}/${y}`;
+  });
+  const [aadhaarNumber, setAadhaarNumber] = useState('');
+  const [idProof, setIdProof] = useState(null); // { name, type, dataUrl, sizeLabel }
   const [moveInReading, setMoveInReading] = useState('');
 
   // Real Vacant Rooms State
@@ -89,7 +109,7 @@ export default function AddTenant() {
     const initial = {};
     for (const m of initialMonths) {
       initial[m.key] = {
-        name: m.name,
+        name: m.periodName,
         key: m.key,
         prevReading: '',
         currReading: '',
@@ -118,6 +138,115 @@ export default function AddTenant() {
   const [editingCoveredIdx, setEditingCoveredIdx] = useState(null);
   const [focusedNumberCell, setFocusedNumberCell] = useState(null); // { idx, field }
   const fileInputRef = React.useRef(null);
+  const idProofInputRef = React.useRef(null);
+  const joiningDatePickerRef = React.useRef(null);
+
+  const handleJoiningDateTextChange = (rawVal) => {
+    if (!rawVal || !rawVal.trim()) {
+      setJoiningDateInput('');
+      setJoiningDate('');
+      return;
+    }
+
+    const isDeleting = rawVal.length < joiningDateInput.length;
+    if (isDeleting) {
+      const cleaned = rawVal.endsWith('/') ? rawVal.slice(0, -1) : rawVal;
+      setJoiningDateInput(cleaned);
+      if (/^\d{2}\/\d{2}\/\d{4}$/.test(cleaned)) {
+        const iso = parseDateToIso(cleaned);
+        if (iso) setJoiningDate(iso);
+      }
+      return;
+    }
+
+    const digits = rawVal.replace(/\D/g, '').slice(0, 8);
+    if (!digits) {
+      setJoiningDateInput('');
+      return;
+    }
+
+    let formatted = digits;
+    if (digits.length <= 2) {
+      formatted = digits.length === 2 ? `${digits}/` : digits;
+    } else if (digits.length <= 4) {
+      const dd = digits.slice(0, 2);
+      const mm = digits.slice(2);
+      formatted = mm.length === 2 ? `${dd}/${mm}/` : `${dd}/${mm}`;
+    } else {
+      formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+    }
+    setJoiningDateInput(formatted);
+
+    if (digits.length === 8) {
+      const dd = Number(digits.slice(0, 2));
+      const mm = Number(digits.slice(2, 4));
+      const yyyy = Number(digits.slice(4, 8));
+      const dt = new Date(yyyy, mm - 1, dd);
+      if (dt.getFullYear() === yyyy && dt.getMonth() === mm - 1 && dt.getDate() === dd) {
+        setJoiningDate(`${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`);
+      }
+    }
+  };
+
+  const handleAadhaarChange = (rawVal) => {
+    if (!rawVal) {
+      setAadhaarNumber('');
+      return;
+    }
+    if (/^[\d\s]*$/.test(rawVal)) {
+      const digits = rawVal.replace(/\D/g, '').slice(0, 12);
+      const grouped = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+      setAadhaarNumber(grouped);
+    } else {
+      const cleaned = rawVal.replace(/[^a-zA-Z0-9\-\s]/g, '').toUpperCase().slice(0, 20);
+      setAadhaarNumber(cleaned);
+    }
+  };
+
+  const handleIdProofFileChange = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const maxBytes = 5 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setError('ID Proof file must be 5 MB or smaller.');
+      return;
+    }
+
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const isImage = file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(file.name);
+    if (!isPdf && !isImage) {
+      setError('Please upload a valid Image (JPG, PNG, WebP) or PDF file for ID proof.');
+      return;
+    }
+
+    setError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const sizeText = file.size >= 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+      setIdProof({
+        name: file.name,
+        type: file.type || (isPdf ? 'application/pdf' : 'image/jpeg'),
+        dataUrl: reader.result,
+        sizeLabel: sizeText,
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const openIdProofPreview = () => {
+    if (!idProof?.dataUrl) return;
+    const isPdf = idProof.type?.includes('pdf') || idProof.name?.toLowerCase().endsWith('.pdf') || idProof.dataUrl.startsWith('data:application/pdf');
+    setPreviewModalImage({
+      url: idProof.dataUrl,
+      name: idProof.name || 'ID Proof Document',
+      pageIndex: 'ID Proof',
+      isPdf,
+    });
+  };
 
   useEffect(() => {
     let interval = null;
@@ -266,6 +395,9 @@ export default function AddTenant() {
 
       const res = await tenantAPI.scanDiary(formData);
       const resultData = res?.invoice || res?.data || res;
+      if (resultData?.apiConnected === false || resultData?.source === 'LOCAL_VERIFICATION') {
+        throw new Error('AI Diary Scanner could not reach Gemini Vision right now. Please try scanning again or enter records manually.');
+      }
       const rawExtracted = resultData?.records || [];
       // Filter out trailing unbilled diary notes that have no payment received and no payment date
       const extractedRecords = rawExtracted.filter((r, idx, arr) => {
@@ -454,7 +586,7 @@ export default function AddTenant() {
 
       const newRow = {
         id: `row_${Date.now()}_${Math.random()}`,
-        month: mFull,
+        month: formatBillingPeriodLabel(mFull),
         monthShort: mShort,
         year: yr,
         monthlyRent: monthlyRent || 0,
@@ -513,7 +645,7 @@ export default function AddTenant() {
     const rows = defaultPastMonths.map((m, idx) => ({
       id: `row_init_${idx}`,
       key: m.key,
-      month: m.name,
+      month: m.periodName,
       monthShort: m.shortName,
       year: m.year,
       monthlyRent: monthlyRent || 0,
@@ -771,7 +903,21 @@ export default function AddTenant() {
           }
           if (tenantData.joinedDate) {
             const iso = parseDateToIso(tenantData.joinedDate);
-            if (iso) setJoiningDate(iso);
+            if (iso) {
+              setJoiningDate(iso);
+              setJoiningDateInput(formatIsoToDdMmYyyy(iso));
+            }
+          }
+          if (tenantData.aadhaarNumber) {
+            setAadhaarNumber(tenantData.aadhaarNumber);
+          }
+          if (tenantData.idProofData) {
+            setIdProof({
+              name: tenantData.idProofName || 'Uploaded ID Proof',
+              type: tenantData.idProofType || (tenantData.idProofData.startsWith('data:application/pdf') ? 'application/pdf' : 'image/jpeg'),
+              dataUrl: tenantData.idProofData,
+              sizeLabel: 'Saved',
+            });
           }
           if (tenantData.moveInReading !== undefined && tenantData.moveInReading !== null) {
             setMoveInReading(tenantData.moveInReading);
@@ -1141,6 +1287,37 @@ export default function AddTenant() {
     setError(null);
 
     try {
+      const trimmedDateText = (joiningDateInput || '').trim();
+      let resolvedIsoJoiningDate = joiningDate;
+      if (trimmedDateText) {
+        if (!/^\d{2}\/\d{2}\/\d{4}$/.test(trimmedDateText)) {
+          setError('Please enter Joining / Move-in Date in DD/MM/YYYY format.');
+          setLoading(false);
+          return;
+        }
+        const [ddStr, mmStr, yyyyStr] = trimmedDateText.split('/');
+        const dd = Number(ddStr);
+        const mm = Number(mmStr);
+        const yyyy = Number(yyyyStr);
+        const checkDt = new Date(yyyy, mm - 1, dd);
+        if (checkDt.getFullYear() !== yyyy || checkDt.getMonth() !== mm - 1 || checkDt.getDate() !== dd) {
+          setError('Please enter a valid calendar date for Joining / Move-in Date.');
+          setLoading(false);
+          return;
+        }
+        resolvedIsoJoiningDate = `${yyyyStr}-${mmStr}-${ddStr}`;
+      }
+
+      const trimmedAadhaar = aadhaarNumber.trim();
+      if (trimmedAadhaar && /^[\d\s]+$/.test(trimmedAadhaar)) {
+        const aadhaarDigits = trimmedAadhaar.replace(/\D/g, '');
+        if (aadhaarDigits.length > 0 && aadhaarDigits.length !== 12) {
+          setError('Aadhaar number must be 12 digits (or enter an alphanumeric PAN / DL / Voter ID).');
+          setLoading(false);
+          return;
+        }
+      }
+
       const cleanPhone = phone.trim().startsWith('+91') ? phone.trim() : `+91 ${phone.trim()}`;
       const cleanEmergency = emergencyContact && emergencyContact.trim()
         ? (emergencyContact.trim().startsWith('+91') ? emergencyContact.trim() : `+91 ${emergencyContact.trim()}`)
@@ -1156,14 +1333,18 @@ export default function AddTenant() {
           floor: selectedFloor,
           monthlyRent: monthlyRent !== '' ? Number(monthlyRent) : 0,
           electricityRate: electricityRate !== '' ? Number(electricityRate) : 0,
-          joinedDate: joiningDate,
+          joinedDate: resolvedIsoJoiningDate,
           moveInReading: moveInReading !== '' && moveInReading !== null && moveInReading !== undefined ? Number(moveInReading) : null,
+          aadhaarNumber: trimmedAadhaar,
+          idProofName: idProof?.name || '',
+          idProofType: idProof?.type || '',
+          idProofData: idProof?.dataUrl || '',
         });
 
         if (selectedRoom) {
-          navigate(`/rooms/${selectedRoom}`);
+          navigate(`/rooms/${selectedRoom}`, { replace: true });
         } else {
-          navigate('/tenants');
+          navigate('/tenants', { replace: true });
         }
         return;
       }
@@ -1209,7 +1390,7 @@ export default function AddTenant() {
 
             return {
               key: r.key || `HIST-${idx + 1}`,
-              name: r.month || `Month ${idx + 1}`,
+              name: formatBillingPeriodLabel(r.month || `Month ${idx + 1}`, r.monthShort),
               month: r.monthShort || 'HIST',
               year: r.year || new Date().getFullYear(),
               prevReading: pR,
@@ -1222,6 +1403,9 @@ export default function AddTenant() {
               amountPayable: amtPayable,
               amountReceived: amtRec,
               paymentDate: r.paymentDate || null,
+              paymentCoveredBy: (r.isCombinedCovered || r.paymentCoveredBy || r.originalPaymentCoveredBy)
+                ? (r.paymentCoveredBy || r.originalPaymentCoveredBy || 'Combined Payment')
+                : null,
               closingAdvance: cAdv,
               closingDue: cDue,
               balance: cDue > 0 ? cDue : (cAdv > 0 ? -cAdv : 0),
@@ -1239,7 +1423,7 @@ export default function AddTenant() {
             const met = reconciliation.metricsMap[m.key] || defaultMetric;
             return {
               key: m.key,
-              name: m.name,
+              name: m.periodName,
               month: m.shortName,
               year: m.year,
               prevReading: rec.prevReading !== '' ? Number(rec.prevReading) : null,
@@ -1273,9 +1457,13 @@ export default function AddTenant() {
         floor: selectedFloor,
         monthlyRent: monthlyRent !== '' ? Number(monthlyRent) : 0,
         electricityRate: electricityRate !== '' ? Number(electricityRate) : 0,
-        joinedDate: joiningDate,
+        joinedDate: resolvedIsoJoiningDate,
         openingBalance: tenantType === 'EXISTING' ? finalOpeningBalance : 0,
         moveInReading: tenantType === 'NEW' && moveInReading !== '' && moveInReading !== null && moveInReading !== undefined ? Number(moveInReading) : null,
+        aadhaarNumber: trimmedAadhaar || null,
+        idProofName: idProof?.name || null,
+        idProofType: idProof?.type || null,
+        idProofData: idProof?.dataUrl || null,
         historicalRecords: enteredHistorical,
       });
 
@@ -1292,9 +1480,95 @@ export default function AddTenant() {
     }
   };
 
+  const renderManualBalanceSummary = () => (
+    <div
+      style={{
+        backgroundColor: '#0F172A',
+        borderRadius: '14px',
+        padding: '14px 16px',
+        color: '#FFFFFF',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+        boxShadow: '0 4px 15px rgba(15, 23, 42, 0.22)',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div
+          style={{
+            width: '28px',
+            height: '28px',
+            borderRadius: '6px',
+            backgroundColor: '#1E293B',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#34D399',
+          }}
+        >
+          <Banknote size={16} />
+        </div>
+        <span style={{ fontSize: '14.5px', fontWeight: 800 }}>Historical Balance Summary</span>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '13px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ color: '#94A3B8' }}>Outstanding Due</span>
+          <strong className="tabular-nums" style={{ color: '#F87171', fontSize: '13.5px' }}>
+            ₹{reconciliation.totalDue.toLocaleString('en-IN')}
+          </strong>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ color: '#94A3B8' }}>Advance Credit</span>
+          <strong className="tabular-nums" style={{ color: '#34D399', fontSize: '13.5px' }}>
+            ₹{reconciliation.totalCredit.toLocaleString('en-IN')}
+          </strong>
+        </div>
+      </div>
+
+      <div style={{ height: '1px', backgroundColor: '#334155', margin: '1px 0' }} />
+
+      <div
+        style={{
+          backgroundColor: '#FFFFFF',
+          borderRadius: '10px',
+          padding: '10px 12px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          color: '#0F172A',
+        }}
+      >
+        <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>
+          Net Balance
+        </span>
+
+        <div
+          className="tabular-nums"
+          style={{
+            fontSize: '16px',
+            fontWeight: 900,
+            color: reconciliation.finalClosingDue > 0
+              ? '#DC2626'
+              : reconciliation.finalClosingAdvance > 0
+              ? '#16A34A'
+              : '#0284C7',
+          }}
+        >
+          {reconciliation.finalClosingDue > 0
+            ? `₹${reconciliation.finalClosingDue.toLocaleString('en-IN')} Due`
+            : reconciliation.finalClosingAdvance > 0
+            ? `₹${reconciliation.finalClosingAdvance.toLocaleString('en-IN')} Advance`
+            : '₹0 Settled'}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="app-viewport">
-      <div className="app-shell" style={{ maxWidth: '520px', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <div className="app-shell dashboard-shell" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         {/* Header */}
         <header
           style={{
@@ -1330,6 +1604,25 @@ export default function AddTenant() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {selectedRoom && (
+              <span
+                className="add-tenant-room-pill"
+                style={{
+                  alignItems: 'center',
+                  gap: '5px',
+                  backgroundColor: '#EFF6FF',
+                  color: 'var(--color-interactive)',
+                  border: '1px solid #DBEAFE',
+                  borderRadius: '9999px',
+                  padding: '4px 10px',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                }}
+              >
+                <DoorClosed size={13} />
+                <span>Room {selectedRoom}</span>
+              </span>
+            )}
             <button
               type="button"
               className="icon-btn-header"
@@ -1366,19 +1659,23 @@ export default function AddTenant() {
             </div>
           )}
 
-          {/* CARD 1: Tenant Information */}
-          <div
-            style={{
-              backgroundColor: '#FFFFFF',
-              border: '1px solid var(--color-border)',
-              borderRadius: '16px',
-              padding: '16px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '14px',
-              boxShadow: 'var(--shadow-subtle)',
-            }}
-          >
+          {/* Responsive 2-Column Command Grid (Desktop) / Single Column Stack (Mobile) */}
+          <div className="add-tenant-grid">
+            <div className="add-tenant-col">
+              {/* CARD 1: Tenant Information */}
+              <div
+                className="add-tenant-info-card"
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid var(--color-border)',
+                  borderRadius: '16px',
+                  padding: '16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                  boxShadow: 'var(--shadow-subtle)',
+                }}
+              >
             {/* Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', minHeight: '32px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1427,81 +1724,351 @@ export default function AddTenant() {
               </div>
             </div>
 
-            {/* Phone Number */}
-            <div className="form-group">
-              <label className="form-label">Phone / WhatsApp</label>
-              <div className="input-container" style={{ paddingRight: '12px' }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    paddingRight: '8px',
-                    borderRight: '1px solid var(--color-border)',
-                    marginRight: '8px',
-                    fontWeight: 700,
-                    fontSize: '13.5px',
-                  }}
-                >
-                  <span>🇮🇳</span>
-                  <span>+91</span>
+            {/* Phone & Emergency Contact (Stacked Mobile -> Side-by-side Desktop) */}
+            <div className="add-tenant-phone-grid">
+              {/* Phone Number */}
+              <div className="form-group">
+                <label className="form-label">Phone / WhatsApp</label>
+                <div className="input-container" style={{ paddingRight: '12px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      paddingRight: '8px',
+                      borderRight: '1px solid var(--color-border)',
+                      marginRight: '8px',
+                      fontWeight: 700,
+                      fontSize: '13.5px',
+                    }}
+                  >
+                    <span>IN</span>
+                    <span>+91</span>
+                  </div>
+                  <input
+                    type="tel"
+                    placeholder="98765 43210"
+                    maxLength={10}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    className="input-field"
+                  />
+                  {phone.trim().length === 10 && <CheckCircle2 size={18} color="#16A34A" />}
                 </div>
-                <input
-                  type="tel"
-                  placeholder="98765 43210"
-                  maxLength={10}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  className="input-field"
-                />
-                {phone.trim().length === 10 && <CheckCircle2 size={18} color="#16A34A" />}
+              </div>
+
+              {/* Emergency Contact */}
+              <div className="form-group">
+                <label className="form-label">Emergency Contact (Optional)</label>
+                <div className="input-container" style={{ paddingRight: '12px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      paddingRight: '8px',
+                      borderRight: '1px solid var(--color-border)',
+                      marginRight: '8px',
+                      fontWeight: 700,
+                      fontSize: '13.5px',
+                    }}
+                  >
+                    <span>IN</span>
+                    <span>+91</span>
+                  </div>
+                  <input
+                    type="tel"
+                    placeholder="98765 43210"
+                    maxLength={10}
+                    value={emergencyContact}
+                    onChange={(e) => setEmergencyContact(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    className="input-field"
+                  />
+                  {emergencyContact.trim().length === 10 && <CheckCircle2 size={18} color="#16A34A" />}
+                </div>
               </div>
             </div>
 
-            {/* Emergency Contact */}
+            {/* Aadhaar / Valid ID Number */}
             <div className="form-group">
-              <label className="form-label">Emergency Contact (Optional)</label>
+              <label className="form-label">Aadhaar / Valid ID Number (Optional)</label>
               <div className="input-container" style={{ paddingRight: '12px' }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    paddingRight: '8px',
-                    borderRight: '1px solid var(--color-border)',
-                    marginRight: '8px',
-                    fontWeight: 700,
-                    fontSize: '13.5px',
-                  }}
-                >
-                  <span>🇮🇳</span>
-                  <span>+91</span>
+                <div className="input-icon-left">
+                  <CreditCard size={18} />
                 </div>
                 <input
-                  type="tel"
-                  placeholder="98765 43210"
-                  maxLength={10}
-                  value={emergencyContact}
-                  onChange={(e) => setEmergencyContact(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  type="text"
+                  placeholder="1234 5678 9012 or PAN / DL"
+                  value={aadhaarNumber}
+                  onChange={(e) => handleAadhaarChange(e.target.value)}
                   className="input-field"
                 />
-                {emergencyContact.trim().length === 10 && <CheckCircle2 size={18} color="#16A34A" />}
+                {aadhaarNumber.replace(/\D/g, '').length === 12 && /^[\d\s]+$/.test(aadhaarNumber) && (
+                  <CheckCircle2 size={18} color="#16A34A" />
+                )}
               </div>
             </div>
 
-            {/* Joining / Move-in Date */}
+            {/* ID Proof File Upload (Image or PDF) */}
+            <div className="form-group">
+              <label className="form-label">Upload Aadhaar / Valid ID Proof (Optional)</label>
+              <input
+                ref={idProofInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                onChange={handleIdProofFileChange}
+                style={{ display: 'none' }}
+              />
+
+              {!idProof ? (
+                <div
+                  onClick={() => idProofInputRef.current?.click()}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      idProofInputRef.current?.click();
+                    }
+                  }}
+                  style={{
+                    border: '1.5px dashed #CBD5E1',
+                    borderRadius: '10px',
+                    backgroundColor: '#F8FAFC',
+                    padding: '8px 10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    cursor: 'pointer',
+                    transition: 'border-color 0.15s ease, background-color 0.15s ease',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '34px',
+                      height: '34px',
+                      borderRadius: '8px',
+                      backgroundColor: '#EFF6FF',
+                      color: 'var(--color-interactive)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <UploadCloud size={17} />
+                  </div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--color-text-main)' }}>
+                      Upload Aadhaar, PAN, Voter ID or DL
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
+                      Image (JPG , PNG) or PDF • Max 5 MB
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      color: 'var(--color-interactive)',
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid #DBEAFE',
+                      borderRadius: '8px',
+                      padding: '4px 10px',
+                      flexShrink: 0,
+                    }}
+                  >
+                    Browse
+                  </span>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '12px',
+                    backgroundColor: '#F8FAFC',
+                    padding: '8px 10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                  }}
+                >
+                  {idProof.type?.includes('pdf') || idProof.name?.toLowerCase().endsWith('.pdf') || idProof.dataUrl?.startsWith('data:application/pdf') ? (
+                    <div
+                      onClick={openIdProofPreview}
+                      style={{
+                        width: '40px',
+                        height: '40px',
+                        borderRadius: '8px',
+                        backgroundColor: '#FEE2E2',
+                        color: '#DC2626',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '9.5px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <FileText size={15} />
+                      <span>PDF</span>
+                    </div>
+                  ) : (
+                    <img
+                      src={idProof.dataUrl}
+                      alt="ID Proof Preview"
+                      onClick={openIdProofPreview}
+                      style={{
+                        width: '44px',
+                        height: '40px',
+                        objectFit: 'cover',
+                        borderRadius: '8px',
+                        border: '1px solid #CBD5E1',
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                      }}
+                    />
+                  )}
+
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div
+                      style={{
+                        fontSize: '12.5px',
+                        fontWeight: 700,
+                        color: 'var(--color-text-main)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {idProof.name}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#16A34A', fontWeight: 600, marginTop: '1px' }}>
+                      Attached • {idProof.sizeLabel || 'Ready'}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      onClick={openIdProofPreview}
+                      title="Preview ID Proof"
+                      style={{
+                        backgroundColor: '#EFF6FF',
+                        border: '1px solid #DBEAFE',
+                        color: 'var(--color-interactive)',
+                        borderRadius: '8px',
+                        padding: '5px 8px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      <Eye size={14} />
+                      <span>View</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => idProofInputRef.current?.click()}
+                      title="Replace ID Proof"
+                      style={{
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid #E2E8F0',
+                        color: '#475569',
+                        borderRadius: '8px',
+                        padding: '5px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <RefreshCw size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIdProof(null)}
+                      title="Remove ID Proof"
+                      style={{
+                        backgroundColor: '#FEF2F2',
+                        border: '1px solid #FECACA',
+                        color: '#DC2626',
+                        borderRadius: '8px',
+                        padding: '5px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Joining / Move-in Date (DD/MM/YYYY) */}
             <div className="form-group">
               <label className="form-label">Joining / Move-in Date</label>
-              <div className="input-container">
+              <div className="input-container" style={{ position: 'relative', paddingRight: '10px' }}>
                 <div className="input-icon-left">
                   <Calendar size={18} />
                 </div>
                 <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="DD/MM/YYYY"
+                  maxLength={10}
+                  value={joiningDateInput}
+                  onChange={(e) => handleJoiningDateTextChange(e.target.value)}
+                  className="input-field"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (joiningDatePickerRef.current?.showPicker) {
+                      joiningDatePickerRef.current.showPicker();
+                    } else {
+                      joiningDatePickerRef.current?.click();
+                    }
+                  }}
+                  title="Pick date from calendar"
+                  style={{
+                    backgroundColor: 'transparent',
+                    border: 'none',
+                    color: '#64748B',
+                    cursor: 'pointer',
+                    padding: '4px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: '6px',
+                  }}
+                >
+                  <Calendar size={16} />
+                </button>
+                <input
+                  ref={joiningDatePickerRef}
                   type="date"
                   value={joiningDate}
-                  onChange={(e) => setJoiningDate(e.target.value)}
-                  className="input-field"
-                  style={{ cursor: 'pointer' }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setJoiningDate(val);
+                    setJoiningDateInput(formatIsoToDdMmYyyy(val));
+                  }}
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    opacity: 0,
+                    pointerEvents: 'none',
+                    width: 0,
+                    height: 0,
+                  }}
                 />
               </div>
             </div>
@@ -1560,31 +2127,44 @@ export default function AddTenant() {
                 </div>
               </div>
             </div>
-          </div>
+            </div>
+            </div>
 
-          {/* SECTION: Tenant Status */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', minHeight: '32px' }}>
-              <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--color-text-main)' }}>
-                Tenant Status
-              </span>
-              <span
+            <div className="add-tenant-col">
+              {/* SECTION: Tenant Status */}
+              <div
                 style={{
-                  backgroundColor: '#EFF6FF',
-                  color: 'var(--color-interactive)',
-                  border: '1px solid #DBEAFE',
-                  borderRadius: '9999px',
-                  padding: '2px 8px',
-                  fontSize: '11px',
-                  fontWeight: 700,
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid var(--color-border)',
+                  borderRadius: '16px',
+                  padding: '16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                  boxShadow: 'var(--shadow-subtle)',
                 }}
               >
-                Billing Setup
-              </span>
-            </div>
-            <p style={{ fontSize: '12px', color: '#64748B', lineHeight: '1.4', margin: 0 }}>
-              Choose how this tenant's billing starts.
-            </p>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', minHeight: '28px' }}>
+                  <div>
+                    <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--color-text-main)' }}>
+                      Tenant Status
+                    </span>
+                  </div>
+                  <span
+                    style={{
+                      backgroundColor: '#EFF6FF',
+                      color: 'var(--color-interactive)',
+                      border: '1px solid #DBEAFE',
+                      borderRadius: '9999px',
+                      padding: '2px 9px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    Billing Setup
+                  </span>
+                </div>
 
             {/* Two Selectable Cards */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '4px' }}>
@@ -1650,7 +2230,7 @@ export default function AddTenant() {
                       fontWeight: 500,
                     }}
                   >
-                    Starting fresh from today with zero past entries
+                    Starting fresh with zero dues
                   </div>
                 </div>
               </div>
@@ -1717,7 +2297,7 @@ export default function AddTenant() {
                       fontWeight: 500,
                     }}
                   >
-                    Import past meter logs & balance reconciliations
+                    Import past bills & meter logs
                   </div>
                 </div>
               </div>
@@ -2259,6 +2839,38 @@ export default function AddTenant() {
                       </div>
                     )}
                   </div>
+                </div>
+              )}
+
+              {existingImportMode === 'MANUAL' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div
+                    style={{
+                      backgroundColor: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '12px',
+                      padding: '10px 12px',
+                      fontSize: '12px',
+                      color: '#475569',
+                      lineHeight: '1.45',
+                    }}
+                  >
+                    Fill past monthly readings, rent, and payments below to calculate carry-forward dues or advance automatically.
+                  </div>
+
+                  <div className="add-tenant-desktop-only">
+                    {renderManualBalanceSummary()}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+            </div>
+          </div>
+
+          {/* FULL-WIDTH EXISTING TENANT LEDGER / SPREADSHEET BELOW TOP GRID */}
+          {tenantType === 'EXISTING' && existingImportMode === 'DIARY' && spreadsheetRows.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
 
                   {/* SPREADSHEET COMPONENT (Visible after scan or start) */}
                   {spreadsheetRows.length > 0 && (
@@ -3041,12 +3653,13 @@ export default function AddTenant() {
                     </div>
                   )}
                 </div>
-              )}
+          )}
 
-              {/* MODE 2: MANUAL ENTRY CARDS */}
-              {existingImportMode === 'MANUAL' && (
-                <>
-                  {/* DYNAMIC 3 HISTORICAL MONTH CARDS (ASCENDING CHRONOLOGICAL ORDER: OLDEST -> NEWEST) */}
+          {/* MODE 2: MANUAL ENTRY CARDS (Full-Width Responsive Grid) */}
+          {tenantType === 'EXISTING' && existingImportMode === 'MANUAL' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div className="add-tenant-manual-grid">
+              {/* DYNAMIC 3 HISTORICAL MONTH CARDS (ASCENDING CHRONOLOGICAL ORDER: OLDEST -> NEWEST) */}
               {historyMonths.map((m, idx) => {
                 const record = historyRecords[m.key] || {
                   prevReading: '',
@@ -3062,6 +3675,7 @@ export default function AddTenant() {
                 return (
                   <div
                     key={m.key}
+                    className="add-tenant-manual-card"
                     style={{
                       backgroundColor: '#FFFFFF',
                       border: '1px solid var(--color-border)',
@@ -3078,24 +3692,25 @@ export default function AddTenant() {
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
+                        gap: '8px',
                         cursor: 'pointer',
                         backgroundColor: '#FFFFFF',
-                        borderBottom: isExpanded ? '1px solid var(--color-border)' : 'none',
+                        borderBottom: '1px solid var(--color-border)',
                       }}
                     >
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <Calendar size={16} color="var(--color-interactive)" />
-                          <span style={{ fontSize: '14px', fontWeight: 700 }}>{m.name}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                          <Calendar size={15} color="var(--color-interactive)" style={{ flexShrink: 0 }} />
+                          <span style={{ fontSize: '13.5px', fontWeight: 700, whiteSpace: 'nowrap' }}>{m.periodName}</span>
                         </div>
                         {!isExpanded && metric.isEntered && (
-                          <div style={{ fontSize: '11px', color: '#64748B', marginLeft: '24px', marginTop: '1px' }}>
-                            {metric.units} units • Bill ₹{metric.totalBill.toLocaleString('en-IN')}
+                          <div style={{ fontSize: '11px', color: '#64748B', marginLeft: '22px', marginTop: '1px' }}>
+                            {metric.units} units • ₹{metric.totalBill.toLocaleString('en-IN')}
                           </div>
                         )}
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                         {metric.isEntered ? (
                           metric.isAdvance ? (
                             <span
@@ -3104,15 +3719,16 @@ export default function AddTenant() {
                                 color: '#166534',
                                 borderRadius: '9999px',
                                 padding: '3px 8px',
-                                fontSize: '11px',
+                                fontSize: '10.5px',
                                 fontWeight: 700,
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: '4px',
+                                gap: '3px',
+                                whiteSpace: 'nowrap',
                               }}
                             >
-                              <Check size={11} strokeWidth={3} />
-                              <span>₹{metric.advanceAmount.toLocaleString('en-IN')} Advance Credit</span>
+                              <Check size={10} strokeWidth={3} />
+                              <span>₹{metric.advanceAmount.toLocaleString('en-IN')} Adv</span>
                             </span>
                           ) : metric.isDue ? (
                             <span
@@ -3123,9 +3739,10 @@ export default function AddTenant() {
                                 padding: '3px 8px',
                                 fontSize: '10.5px',
                                 fontWeight: 800,
+                                whiteSpace: 'nowrap',
                               }}
                             >
-                              ₹{metric.dueAmount.toLocaleString('en-IN')} OUTSTANDING DUE
+                              ₹{metric.dueAmount.toLocaleString('en-IN')} Due
                             </span>
                           ) : (
                             <span
@@ -3134,15 +3751,16 @@ export default function AddTenant() {
                                 color: 'var(--color-interactive)',
                                 borderRadius: '9999px',
                                 padding: '3px 8px',
-                                fontSize: '11px',
+                                fontSize: '10.5px',
                                 fontWeight: 700,
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: '4px',
+                                gap: '3px',
+                                whiteSpace: 'nowrap',
                               }}
                             >
-                              <Check size={11} strokeWidth={3} />
-                              <span>SETTLED</span>
+                              <Check size={10} strokeWidth={3} />
+                              <span>Settled</span>
                             </span>
                           )
                         ) : (
@@ -3152,21 +3770,27 @@ export default function AddTenant() {
                               color: '#64748B',
                               borderRadius: '9999px',
                               padding: '3px 8px',
-                              fontSize: '11px',
+                              fontSize: '10.5px',
                               fontWeight: 600,
+                              whiteSpace: 'nowrap',
                             }}
                           >
                             Not Entered
                           </span>
                         )}
 
-                        {isExpanded ? <ChevronDown size={17} color="#64748B" /> : <ChevronRight size={17} color="#64748B" />}
+                        <span className="add-tenant-manual-chevron" style={{ display: 'inline-flex', alignItems: 'center' }}>
+                          {isExpanded ? <ChevronDown size={17} color="#64748B" /> : <ChevronRight size={17} color="#64748B" />}
+                        </span>
                       </div>
                     </div>
 
-                    {/* Expanded Body */}
-                    {isExpanded && (
-                      <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {/* Expanded Body (Accordion on Mobile, Always Open 3-Column Side-by-Side on Desktop) */}
+                    <div
+                      className="add-tenant-manual-body"
+                      data-expanded={isExpanded ? 'true' : 'false'}
+                      style={{ padding: '12px 13px', flexDirection: 'column', gap: '10px' }}
+                    >
                         {/* Dynamic Meter Readings */}
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                           <div className="form-group">
@@ -3238,24 +3862,25 @@ export default function AddTenant() {
                           </div>
                         </div>
 
-                        {/* Opening Balance (FIRST HISTORICAL MONTH ONLY) */}
-                        {idx === 0 && (
+                        {/* Opening Balance (Month 1) OR Carry-Forward Indicator (Months 2 & 3) */}
+                        {idx === 0 ? (
                           <div
                             style={{
                               backgroundColor: '#F8FAFC',
                               borderRadius: '10px',
-                              padding: '10px 12px',
+                              padding: '9px 11px',
                               border: '1px solid #E2E8F0',
                               display: 'flex',
                               flexDirection: 'column',
-                              gap: '8px',
+                              gap: '7px',
+                              minHeight: '78px',
                             }}
                           >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <label className="form-label" style={{ fontSize: '12px', margin: 0, fontWeight: 700 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                              <label className="form-label" style={{ fontSize: '11.5px', margin: 0, fontWeight: 700 }}>
                                 Opening Balance
                               </label>
-                              <span style={{ fontSize: '11px', color: '#64748B' }}>
+                              <span style={{ fontSize: '10.5px', color: '#64748B' }}>
                                 Prior to {m.name}
                               </span>
                             </div>
@@ -3264,10 +3889,10 @@ export default function AddTenant() {
                               style={{
                                 display: 'grid',
                                 gridTemplateColumns: openingBalanceType === 'NONE' ? '1fr' : '1fr 1fr',
-                                gap: '10px',
+                                gap: '8px',
                               }}
                             >
-                              <div className="input-container" style={{ height: '42px', padding: '0 8px', backgroundColor: '#FFFFFF' }}>
+                              <div className="input-container" style={{ height: '38px', padding: '0 8px', backgroundColor: '#FFFFFF' }}>
                                 <select
                                   value={openingBalanceType}
                                   onChange={(e) => {
@@ -3278,7 +3903,7 @@ export default function AddTenant() {
                                   style={{
                                     border: 'none',
                                     outline: 'none',
-                                    fontSize: '13.5px',
+                                    fontSize: '13px',
                                     fontWeight: 700,
                                     color: 'var(--color-text-main)',
                                     width: '100%',
@@ -3293,19 +3918,56 @@ export default function AddTenant() {
                               </div>
 
                               {openingBalanceType !== 'NONE' && (
-                                <div className="input-container" style={{ height: '42px', padding: '0 10px', backgroundColor: '#FFFFFF' }}>
-                                  <span style={{ marginRight: '6px', fontWeight: 700, color: '#64748B' }}>₹</span>
+                                <div className="input-container" style={{ height: '38px', padding: '0 8px', backgroundColor: '#FFFFFF' }}>
+                                  <span style={{ marginRight: '4px', fontWeight: 700, color: '#64748B', fontSize: '13px' }}>₹</span>
                                   <input
                                     type="number"
-                                    placeholder={openingBalanceType === 'ADVANCE' ? 'Opening Advance (e.g. 100)' : 'Opening Due (e.g. 200)'}
+                                    placeholder={openingBalanceType === 'ADVANCE' ? 'Adv' : 'Due'}
                                     value={openingBalanceAmount}
                                     onChange={(e) => setOpeningBalanceAmount(e.target.value)}
                                     className="input-field tabular-nums"
-                                    style={{ fontWeight: 700, fontSize: '14px' }}
+                                    style={{ fontWeight: 700, fontSize: '13.5px' }}
                                   />
                                 </div>
                               )}
                             </div>
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              backgroundColor: '#F8FAFC',
+                              borderRadius: '10px',
+                              padding: '9px 11px',
+                              border: '1px solid #E2E8F0',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              justifyContent: 'center',
+                              gap: '4px',
+                              minHeight: '78px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                              <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--color-text-main)' }}>
+                                Carry-Forward Balance
+                              </span>
+                              <span
+                                className="tabular-nums"
+                                style={{
+                                  fontSize: '12px',
+                                  fontWeight: 800,
+                                  color: metric.prevDue > 0 ? '#DC2626' : metric.prevAdvance > 0 ? '#16A34A' : '#64748B',
+                                }}
+                              >
+                                {metric.prevDue > 0
+                                  ? `+₹${metric.prevDue.toLocaleString('en-IN')} Due`
+                                  : metric.prevAdvance > 0
+                                  ? `-₹${metric.prevAdvance.toLocaleString('en-IN')} Adv`
+                                  : '₹0 (None)'}
+                              </span>
+                            </div>
+                            <span style={{ fontSize: '11px', color: '#64748B' }}>
+                              Auto-synced from {historyMonths[idx - 1]?.shortName || 'previous month'}
+                            </span>
                           </div>
                         )}
 
@@ -3393,54 +4055,52 @@ export default function AddTenant() {
                           style={{
                             backgroundColor: '#F8FAFC',
                             borderRadius: '10px',
-                            padding: '12px 14px',
+                            padding: '10px 12px',
                             border: '1px solid #E2E8F0',
                             fontSize: '11.5px',
                             color: '#475569',
                             display: 'flex',
                             flexDirection: 'column',
-                            gap: '6px',
+                            gap: '4px',
                           }}
                         >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span>
-                              Units Consumed: <strong>{metric.units} units</strong> ({record.currReading || 0} - {record.prevReading || 0})
-                            </span>
-                            <span>
-                              Electricity: <strong>₹{metric.powerBill.toLocaleString('en-IN')}</strong> ({metric.units} × ₹{electricityRate || 0})
-                            </span>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                            <span>Units ({record.currReading || 0} - {record.prevReading || 0})</span>
+                            <strong className="tabular-nums" style={{ color: '#0F172A' }}>{metric.units} kWh</strong>
                           </div>
 
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span>
-                              Total Bill: <strong>₹{metric.totalBill.toLocaleString('en-IN')}</strong> (₹{monthlyRent || 0} + ₹{metric.powerBill.toLocaleString('en-IN')})
-                            </span>
-                            <span>
-                              {metric.prevAdvance > 0 ? (
-                                <span style={{ color: '#166534', fontWeight: 600 }}>
-                                  Previous Advance: -₹{metric.prevAdvance.toLocaleString('en-IN')}
-                                </span>
-                              ) : metric.prevDue > 0 ? (
-                                <span style={{ color: '#DC2626', fontWeight: 600 }}>
-                                  Previous Due: +₹{metric.prevDue.toLocaleString('en-IN')}
-                                </span>
-                              ) : (
-                                <span style={{ color: '#64748B' }}>
-                                  Previous Balance: None
-                                </span>
-                              )}
-                            </span>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                            <span>Electricity ({metric.units} × ₹{electricityRate || 0})</span>
+                            <strong className="tabular-nums" style={{ color: '#0F172A' }}>₹{metric.powerBill.toLocaleString('en-IN')}</strong>
                           </div>
 
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span>
-                              Amount Payable: <strong style={{ color: '#0F172A', fontSize: '12px' }}>₹{metric.amountPayable.toLocaleString('en-IN')}</strong>
-                            </span>
-                            <span>
-                              Amount Received: <strong style={{ color: '#0F172A', fontSize: '12px' }}>₹{(record.amountReceived !== '' ? Number(record.amountReceived) : 0).toLocaleString('en-IN')}</strong>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                            <span>Total Bill (Rent + Elec)</span>
+                            <strong className="tabular-nums" style={{ color: '#0F172A' }}>₹{metric.totalBill.toLocaleString('en-IN')}</strong>
+                          </div>
+
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                            <span>Prev Balance</span>
+                            {metric.prevAdvance > 0 ? (
+                              <strong className="tabular-nums" style={{ color: '#166534' }}>-₹{metric.prevAdvance.toLocaleString('en-IN')}</strong>
+                            ) : metric.prevDue > 0 ? (
+                              <strong className="tabular-nums" style={{ color: '#DC2626' }}>+₹{metric.prevDue.toLocaleString('en-IN')}</strong>
+                            ) : (
+                              <span style={{ color: '#64748B' }}>None</span>
+                            )}
+                          </div>
+
+                          <div style={{ height: '1px', backgroundColor: '#E2E8F0', margin: '2px 0' }} />
+
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                            <strong style={{ color: '#0F172A' }}>Payable / Received</strong>
+                            <span className="tabular-nums" style={{ color: '#0F172A', fontWeight: 700 }}>
+                              ₹{metric.amountPayable.toLocaleString('en-IN')} / ₹{(record.amountReceived !== '' ? Number(record.amountReceived) : 0).toLocaleString('en-IN')}
                             </span>
                           </div>
                         </div>
+
+                        <div style={{ marginTop: 'auto' }}>
 
                         {/* Result Banner */}
                         {metric.isEntered ? (
@@ -3554,112 +4214,27 @@ export default function AddTenant() {
                             <span style={{ fontSize: '11px', color: '#94A3B8' }}>Pending</span>
                           </div>
                         )}
+                        </div>
                       </div>
-                    )}
                   </div>
                 );
               })}
-
-              {/* HISTORICAL BALANCE SUMMARY CARD */}
-              <div
-                style={{
-                  backgroundColor: '#0F172A',
-                  borderRadius: '16px',
-                  padding: '16px',
-                  color: '#FFFFFF',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
-                  boxShadow: '0 4px 15px rgba(15, 23, 42, 0.3)',
-                }}
-              >
-                {/* Header */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <div
-                    style={{
-                      width: '28px',
-                      height: '28px',
-                      borderRadius: '6px',
-                      backgroundColor: '#1E293B',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#34D399',
-                    }}
-                  >
-                    <Banknote size={16} />
-                  </div>
-                  <span style={{ fontSize: '15px', fontWeight: 800 }}>Historical Balance Summary</span>
-                </div>
-
-                {/* Outstanding Due & Advance Credit */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13.5px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ color: '#94A3B8' }}>Outstanding Due</span>
-                    <strong className="tabular-nums" style={{ color: '#F87171', fontSize: '14px' }}>
-                      ₹{reconciliation.totalDue.toLocaleString('en-IN')}
-                    </strong>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ color: '#94A3B8' }}>Advance Credit</span>
-                    <strong className="tabular-nums" style={{ color: '#34D399', fontSize: '14px' }}>
-                      ₹{reconciliation.totalCredit.toLocaleString('en-IN')}
-                    </strong>
-                  </div>
-                </div>
-
-                {/* Divider */}
-                <div style={{ height: '1px', backgroundColor: '#334155', margin: '2px 0' }} />
-
-                {/* Net Balance (The most visually important result) */}
-                <div
-                  style={{
-                    backgroundColor: '#FFFFFF',
-                    borderRadius: '12px',
-                    padding: '12px 14px',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    color: '#0F172A',
-                  }}
-                >
-                  <span style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
-                    Net Balance
-                  </span>
-
-                  <div
-                    className="tabular-nums"
-                    style={{
-                      fontSize: '18px',
-                      fontWeight: 900,
-                      color: reconciliation.finalClosingDue > 0
-                        ? '#DC2626'
-                        : reconciliation.finalClosingAdvance > 0
-                        ? '#16A34A'
-                        : '#0284C7',
-                    }}
-                  >
-                    {reconciliation.finalClosingDue > 0
-                      ? `₹${reconciliation.finalClosingDue.toLocaleString('en-IN')} Due`
-                      : reconciliation.finalClosingAdvance > 0
-                      ? `₹${reconciliation.finalClosingAdvance.toLocaleString('en-IN')} Advance`
-                      : '₹0 Settled'}
-                  </div>
-                </div>
               </div>
-                </>
-              )}
+
+              {/* HISTORICAL BALANCE SUMMARY CARD (Mobile bottom view; on Desktop it sits inside Right Column) */}
+              <div className="add-tenant-mobile-only">
+                {renderManualBalanceSummary()}
+              </div>
             </div>
           )}
 
-          {/* Sticky Bottom Actions */}
-          <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
+          {/* Bottom Actions */}
+          <div className="add-tenant-footer-bar">
             <button
               type="button"
+              className="add-tenant-footer-cancel"
               onClick={() => (selectedRoom ? navigate(`/rooms/${selectedRoom}`) : navigate('/tenants'))}
               style={{
-                flex: 1,
                 height: '46px',
                 backgroundColor: '#F8FAFC',
                 color: '#475569',
@@ -3679,10 +4254,10 @@ export default function AddTenant() {
 
             <button
               type="button"
+              className="add-tenant-footer-save"
               onClick={handleSaveTenant}
               disabled={loading || (!selectedRoom && vacantRooms.length === 0)}
               style={{
-                flex: 2,
                 height: '46px',
                 backgroundColor: 'var(--color-interactive)',
                 color: '#FFFFFF',
@@ -3766,7 +4341,9 @@ export default function AddTenant() {
                     borderRadius: '4px',
                   }}
                 >
-                  Page {previewModalImage.pageIndex}
+                  {typeof previewModalImage.pageIndex === 'number'
+                    ? `Page ${previewModalImage.pageIndex}`
+                    : previewModalImage.pageIndex}
                 </span>
                 <span style={{ fontSize: '13px', fontWeight: 600, color: '#E2E8F0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {previewModalImage.name}
@@ -3799,17 +4376,32 @@ export default function AddTenant() {
                 backgroundColor: '#1E293B',
               }}
             >
-              <img
-                src={previewModalImage.url}
-                alt="Diary Page Zoom Preview"
-                style={{
-                  maxWidth: '100%',
-                  maxHeight: '75vh',
-                  objectFit: 'contain',
-                  borderRadius: '8px',
-                  boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
-                }}
-              />
+              {previewModalImage.isPdf ? (
+                <iframe
+                  src={previewModalImage.url}
+                  title={previewModalImage.name || 'PDF Preview'}
+                  style={{
+                    width: '80vw',
+                    maxWidth: '820px',
+                    height: '72vh',
+                    border: 'none',
+                    borderRadius: '8px',
+                    backgroundColor: '#FFFFFF',
+                  }}
+                />
+              ) : (
+                <img
+                  src={previewModalImage.url}
+                  alt="Document Zoom Preview"
+                  style={{
+                    maxWidth: '100%',
+                    maxHeight: '75vh',
+                    objectFit: 'contain',
+                    borderRadius: '8px',
+                    boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
+                  }}
+                />
+              )}
             </div>
           </div>
         </div>

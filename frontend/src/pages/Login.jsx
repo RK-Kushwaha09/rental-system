@@ -1,17 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Contact,
-  Lock,
-  ArrowRight,
-  MessageSquare,
-  ShieldCheck,
-  ChevronRight,
-  Building2,
-  CheckCircle2,
-  KeyRound,
-  RotateCcw,
-} from 'lucide-react';
+import { KeyRound } from 'lucide-react';
+import { AppIcon } from '../components/AppIcons';
+import VasatiqLogo from '../components/VasatiqLogo';
 import AuthLayout from '../layouts/AuthLayout';
 import Button from '../components/Button';
 import Input from '../components/Input';
@@ -276,53 +267,28 @@ export default function Login() {
       <div className="app-content" style={{ paddingTop: '8px' }}>
         {/* Brand Header */}
         <div style={{ textAlign: 'center', marginBottom: '8px' }}>
-          <div
-            style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '14px',
-              backgroundColor: 'var(--color-primary)',
-              margin: '0 auto 14px auto',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#FFFFFF',
-              boxShadow: '0 4px 10px rgba(15, 23, 42, 0.15)',
-            }}
-          >
-            <Building2 size={26} strokeWidth={2.2} />
-          </div>
+          <VasatiqLogo
+            size={52}
+            variant="dark"
+            rounded="15px"
+            style={{ margin: '0 auto 14px auto', boxShadow: '0 6px 16px rgba(23, 45, 82, 0.22)' }}
+          />
 
-          <div
+          <h1
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
+              fontFamily: 'var(--font-heading)',
+              fontSize: '26px',
+              fontWeight: 800,
+              color: '#172D52',
+              letterSpacing: '-0.025em',
               marginBottom: '4px',
             }}
           >
-            <h1 style={{ fontSize: '24px', fontWeight: 800, letterSpacing: '-0.02em' }}>
-              RentManager Pro
-            </h1>
-            <span
-              style={{
-                backgroundColor: 'var(--color-interactive-light)',
-                color: 'var(--color-interactive)',
-                border: '1px solid var(--color-interactive-border)',
-                borderRadius: '6px',
-                padding: '2px 6px',
-                fontSize: '11px',
-                fontWeight: 800,
-                letterSpacing: '0.04em',
-              }}
-            >
-              IN
-            </span>
-          </div>
+            Vasatiq
+          </h1>
 
-          <p style={{ color: 'var(--color-neutral)', fontSize: '14px', fontWeight: 500 }}>
-            Simple rental management. Smarter billing.
+          <p style={{ color: 'var(--color-neutral)', fontSize: '13.5px', fontWeight: 500 }}>
+            Every Property. One Intelligent Platform.
           </p>
         </div>
 
@@ -377,7 +343,7 @@ export default function Login() {
         <form autoComplete="off" onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '6px' }}>
           <Input
             label="Mobile Number or Email"
-            icon={<Contact size={19} />}
+            icon={<AppIcon name="tenantProfile" size={18} />}
             placeholder="Mobile number or email"
             autoComplete="off"
             name="login-identifier"
@@ -407,7 +373,7 @@ export default function Login() {
                 Forgot Password?
               </button>
             }
-            icon={<Lock size={19} />}
+            icon={<AppIcon name="lock" size={18} />}
             type="password"
             placeholder="Enter your password"
             autoComplete="new-password"
@@ -437,9 +403,9 @@ export default function Login() {
             type="submit"
             variant="primary"
             disabled={loading}
-            icon={<ArrowRight size={18} strokeWidth={2.4} />}
+            icon={<AppIcon name="arrowRight" size={18} strokeWidth={2} color="#FFFFFF" />}
           >
-            {loading ? 'Authenticating...' : 'Login to Owner Portal'}
+            {loading ? 'Authenticating...' : 'Sign In to Vasatiq'}
           </Button>
         </form>
 
@@ -457,7 +423,7 @@ export default function Login() {
           className="btn btn-secondary"
           style={{ width: '100%' }}
         >
-          <MessageSquare size={18} strokeWidth={2.2} />
+          <AppIcon name="whatsapp" size={18} />
           <span>Login with Fast OTP</span>
         </button>
 
@@ -485,7 +451,7 @@ export default function Login() {
           />
           <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <ShieldCheck size={18} color="var(--color-interactive)" />
+              <AppIcon name="security" size={18} color="var(--color-interactive)" />
               <span
                 style={{
                   fontFamily: 'var(--font-heading)',
@@ -525,7 +491,7 @@ export default function Login() {
               }}
             >
               <span>Start 30-Day Free Trial</span>
-              <ChevronRight size={15} strokeWidth={2.5} />
+              <AppIcon name="chevronRight" size={15} strokeWidth={2} color="var(--color-interactive)" />
             </button>
           </div>
         </Card>
@@ -585,7 +551,7 @@ export default function Login() {
                 }}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', fontSize: '18px' }}
               >
-                ✕
+                <AppIcon name="close" size={18} color="#64748B" />
               </button>
             </div>
 
@@ -613,7 +579,7 @@ export default function Login() {
               <>
                 <Input
                   label="Registered Mobile Number"
-                  prefix={<span style={{ fontWeight: 600, marginRight: '6px' }}>🇮🇳 +91</span>}
+                  prefix={<span style={{ fontWeight: 600, marginRight: '6px' }}>IN +91</span>}
                   placeholder="9876543210"
                   type="tel"
                   maxLength={10}
@@ -713,7 +679,7 @@ export default function Login() {
                 onClick={() => setShowForgotModal(false)}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', fontSize: '18px' }}
               >
-                ✕
+                <AppIcon name="close" size={18} color="#64748B" />
               </button>
             </div>
 
@@ -757,7 +723,7 @@ export default function Login() {
 
                 <Input
                   label="Registered Mobile or Email"
-                  icon={<Contact size={18} />}
+                  icon={<AppIcon name="tenantProfile" size={18} />}
                   placeholder="Mobile number or email"
                   value={forgotIdentifier}
                   isValid={isForgotIdValid}
@@ -790,7 +756,7 @@ export default function Login() {
 
                 <Input
                   label="New Password"
-                  icon={<Lock size={18} />}
+                  icon={<AppIcon name="lock" size={18} />}
                   type="password"
                   placeholder="New password (min 6 chars)"
                   value={forgotNewPassword}
@@ -800,7 +766,7 @@ export default function Login() {
 
                 <Input
                   label="Confirm New Password"
-                  icon={<Lock size={18} />}
+                  icon={<AppIcon name="lock" size={18} />}
                   type="password"
                   placeholder="Confirm new password"
                   value={forgotConfirmPassword}
@@ -828,7 +794,7 @@ export default function Login() {
                     disabled={forgotLoading}
                     style={{ background: 'none', border: 'none', color: 'var(--color-interactive)', fontSize: '12.5px', cursor: 'pointer', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '3px' }}
                   >
-                    <RotateCcw size={12} />
+                    <AppIcon name="refresh" size={12} color="var(--color-interactive)" />
                     Resend OTP
                   </button>
                 </div>

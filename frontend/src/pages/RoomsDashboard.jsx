@@ -1,25 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Building2,
-  MapPin,
-  DoorClosed,
-  Zap,
-  Plus,
-  UserPlus,
-  Pencil,
-  RotateCcw,
-  ShieldCheck,
-  CheckCircle2,
-  ArrowRight,
-  LogOut,
-  Sliders,
-  DollarSign,
-} from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
+import { AppIcon, IconTile } from '../components/AppIcons';
 import Card from '../components/Card';
 import Button from '../components/Button';
 import StatusBadge from '../components/StatusBadge';
 import BottomNav from '../components/BottomNav';
+import VasatiqLogo from '../components/VasatiqLogo';
 import { usePropertySetup } from '../context/PropertySetupContext';
 
 export default function RoomsDashboard() {
@@ -128,27 +115,14 @@ export default function RoomsDashboard() {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div
-              style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--color-primary)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#FFFFFF',
-              }}
-            >
-              <Building2 size={18} />
-            </div>
+            <VasatiqLogo size={34} variant="dark" rounded="10px" />
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <span style={{ fontWeight: 800, fontSize: '15px' }}>RentManager Pro</span>
+                <span style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, fontSize: '15.5px', color: '#172D52' }}>Vasatiq</span>
                 <span
                   style={{
                     backgroundColor: '#EFF6FF',
-                    color: '#1D4ED8',
+                    color: '#2563EB',
                     border: '1px solid #DBEAFE',
                     borderRadius: '4px',
                     padding: '1px 4px',
@@ -159,7 +133,7 @@ export default function RoomsDashboard() {
                   IN
                 </span>
               </div>
-              <div style={{ fontSize: '11px', color: 'var(--color-neutral)' }}>Owner Portal</div>
+              <div style={{ fontSize: '11px', color: 'var(--color-neutral)' }}>Property Management Platform</div>
             </div>
           </div>
 
@@ -209,7 +183,7 @@ export default function RoomsDashboard() {
               gap: '10px',
             }}
           >
-            <CheckCircle2 size={18} color="var(--color-success)" style={{ flexShrink: 0 }} />
+            <AppIcon name="paid" size={18} color="var(--color-success)" style={{ flexShrink: 0 }} />
             <div style={{ fontSize: '12.5px', color: '#166534', fontWeight: 600 }}>
               Property setup complete! Bank-grade rental ledger active with {totalRooms} vacant units.
             </div>
@@ -233,7 +207,7 @@ export default function RoomsDashboard() {
                     marginTop: '2px',
                   }}
                 >
-                  <MapPin size={15} />
+                  <AppIcon name="mapPin" size={15} />
                   <span>{currentAddress}</span>
                 </div>
               </div>
@@ -249,7 +223,7 @@ export default function RoomsDashboard() {
                   width: 'auto',
                 }}
               >
-                <Plus size={15} />
+                <AppIcon name="add" size={15} color="#FFFFFF" />
                 <span>Add Unit</span>
               </button>
             </div>
@@ -344,20 +318,7 @@ export default function RoomsDashboard() {
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div
-                      style={{
-                        width: '38px',
-                        height: '38px',
-                        borderRadius: '10px',
-                        backgroundColor: '#EFF6FF',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--color-interactive)',
-                      }}
-                    >
-                      <DoorClosed size={20} />
-                    </div>
+                    <IconTile name="vacant" tone="neutral" boxSize={36} iconSize={18} />
                     <div>
                       <div style={{ fontSize: '15px', fontWeight: 700 }}>
                         Room {room.roomNumber}
@@ -403,7 +364,7 @@ export default function RoomsDashboard() {
                     className="btn btn-secondary"
                     style={{ height: '34px', fontSize: '12.5px', padding: '0 10px' }}
                   >
-                    <UserPlus size={14} />
+                    <AppIcon name="onboarding" size={14} />
                     <span>Assign Tenant</span>
                   </button>
 
@@ -420,7 +381,7 @@ export default function RoomsDashboard() {
                       color: 'var(--color-text-main)',
                     }}
                   >
-                    <Pencil size={13} />
+                    <AppIcon name="edit" size={13} />
                     <span>Edit Rate</span>
                   </button>
                 </div>
@@ -441,7 +402,7 @@ export default function RoomsDashboard() {
               alignItems: 'flex-start',
             }}
           >
-            <ShieldCheck size={20} color="var(--color-interactive)" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <AppIcon name="security" size={20} color="var(--color-interactive)" style={{ flexShrink: 0, marginTop: '2px' }} />
             <div>
               <div style={{ fontSize: '13px', fontWeight: 700, color: '#1E293B' }}>
                 Next Phase Ready
@@ -486,9 +447,9 @@ export default function RoomsDashboard() {
                 <button
                   type="button"
                   onClick={() => setModalType(null)}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 >
-                  ✕
+                  <AppIcon name="close" size={18} color="#64748B" />
                 </button>
               </div>
 
@@ -550,9 +511,9 @@ export default function RoomsDashboard() {
                 <button
                   type="button"
                   onClick={() => setModalType(null)}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 >
-                  ✕
+                  <AppIcon name="close" size={18} color="#64748B" />
                 </button>
               </div>
 
@@ -623,9 +584,9 @@ export default function RoomsDashboard() {
                 <button
                   type="button"
                   onClick={() => setModalType(null)}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 >
-                  ✕
+                  <AppIcon name="close" size={18} color="#64748B" />
                 </button>
               </div>
 

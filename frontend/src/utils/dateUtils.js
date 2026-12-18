@@ -25,10 +25,15 @@ export function getPastCompletedMonths(count = 12, referenceDate = new Date()) {
 
     const prevDate = new Date(year, d.getMonth() - 1, 1);
     const prevMonthName = prevDate.toLocaleDateString('en-US', { month: 'long' });
+    const prevShortName = prevDate.toLocaleDateString('en-US', { month: 'short' });
+    const periodName = prevDate.getFullYear() === year
+      ? `${prevShortName}–${shortName} ${year}`
+      : `${prevShortName} ${prevDate.getFullYear()}–${shortName} ${year}`;
 
     months.push({
       key,
       name,
+      periodName,
       shortName,
       monthName,
       prevMonthName,
@@ -38,6 +43,66 @@ export function getPastCompletedMonths(count = 12, referenceDate = new Date()) {
   }
 
   return months;
+}
+
+const MONTH_INDEX = {
+  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+  jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+};
+
+const MONTH_SHORT_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_PATTERN = /\b(january|february|march|april|may|june|july|august|september|sept|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\b/gi;
+
+function findMonths(value) {
+  return [...String(value || '').matchAll(MONTH_PATTERN)]
+    .map((match) => MONTH_INDEX[match[0].slice(0, 3).toLowerCase()]);
+}
+
+/**
+ * Displays billing cycles by their meter-reading months, e.g. "Aug–Sep 2026".
+ * Legacy single-month labels are interpreted as the month ending the reading cycle.
+ */
+export function formatBillingPeriodLabel(period, billingMonth = '') {
+  const rawPeriod = String(period || '').trim();
+  const periodMonths = findMonths(rawPeriod);
+  const billingMonths = findMonths(billingMonth);
+  const distinctPeriodMonths = [...new Set(periodMonths)];
+  const years = [...rawPeriod.matchAll(/\b(?:19|20)\d{2}\b/g)].map((match) => Number(match[0]));
+
+  let startMonth;
+  let endMonth;
+  let startYear;
+  let endYear;
+
+  if (distinctPeriodMonths.length > 1) {
+    startMonth = periodMonths[0];
+    endMonth = periodMonths[periodMonths.length - 1];
+    endYear = years[years.length - 1];
+    startYear = years[0];
+
+    if (years.length === 1 && startMonth > endMonth && endYear) {
+      startYear = endYear - 1;
+    } else if (years.length === 1) {
+      startYear = endYear;
+    }
+  } else {
+    const targetMonth = billingMonths.length
+      ? billingMonths[billingMonths.length - 1]
+      : periodMonths[periodMonths.length - 1];
+    if (targetMonth === undefined) return rawPeriod;
+
+    endMonth = targetMonth;
+    startMonth = (endMonth + 11) % 12;
+    endYear = years[years.length - 1];
+    startYear = endYear !== undefined && endMonth === 0 ? endYear - 1 : endYear;
+  }
+
+  const startLabel = MONTH_SHORT_NAMES[startMonth];
+  const endLabel = MONTH_SHORT_NAMES[endMonth];
+  if (startYear !== undefined && endYear !== undefined && startYear !== endYear) {
+    return `${startLabel} ${startYear}–${endLabel} ${endYear}`;
+  }
+  return `${startLabel}–${endLabel}${endYear !== undefined ? ` ${endYear}` : ''}`;
 }
 
 /**

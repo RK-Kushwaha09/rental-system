@@ -3,15 +3,37 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#172D52" />
+    <meta name="application-name" content="Vasatiq" />
+    <meta name="apple-mobile-web-app-title" content="Vasatiq" />
+    <meta name="description" content="Vasatiq — Property Management Platform. Every Property. One Intelligent Platform." />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>RentManager Pro — Simple Rental Management & Smarter Billing</title>
+    <title>Vasatiq — Property Management Platform</title>
     <!-- Google Fonts: Plus Jakarta Sans & Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#F8FAFC;font-family:'Plus Jakarta Sans',Inter,sans-serif;padding:24px;text-align:center;">
+        <div style="width:68px;height:68px;border-radius:18px;background:#172D52;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(23,45,82,0.22);margin-bottom:16px;">
+          <svg width="50" height="50" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M24 7.5L41.5 22L38.6 25.1L24 13.1L9.4 25.1L6.5 22L24 7.5Z" fill="#FFFFFF"/>
+            <path d="M11.8 25.5L15.6 22.4L24 34.4V41.2C23.5 41.2 23.05 40.96 22.76 40.54L11.8 25.5Z" fill="#63B3FF"/>
+            <path d="M36.2 25.5L32.4 22.4L24 34.4V41.2C24.5 41.2 24.95 40.96 25.24 40.54L36.2 25.5Z" fill="#2563EB"/>
+            <path d="M20.6 30.4V24.6C20.6 22.72 22.12 21.2 24 21.2C25.88 21.2 27.4 22.72 27.4 24.6V30.4H20.6Z" fill="#FFFFFF"/>
+            <path d="M22.4 30.4V25.1C22.4 24.22 23.12 23.5 24 23.5C24.88 23.5 25.6 24.22 25.6 25.1V30.4H22.4Z" fill="#172D52"/>
+            <rect x="19.3" y="30.2" width="9.4" height="1.8" rx="0.9" fill="#63B3FF"/>
+          </svg>
+        </div>
+        <div style="font-size:22px;font-weight:800;color:#172D52;letter-spacing:-0.02em;">Vasatiq</div>
+        <div style="font-size:13px;font-weight:500;color:#64748B;margin-top:4px;">Every Property. One Intelligent Platform.</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

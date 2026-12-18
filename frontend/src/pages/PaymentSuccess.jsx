@@ -229,10 +229,14 @@ export default function PaymentSuccess() {
 
                   <div>
                     <div style={{ fontSize: '14px', fontWeight: 800 }}>
-                      {Number(p.remainingBalance || 0) === 0 ? 'Outstanding Due Cleared' : 'Partial Payment Recorded'}
+                      {Number(p.closingAdvance || 0) > 0
+                        ? `Advance Credited: ₹${Number(p.closingAdvance).toLocaleString('en-IN')}`
+                        : (Number(p.remainingBalance || 0) === 0 ? 'Outstanding Due Cleared' : 'Partial Payment Recorded')}
                     </div>
                     <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '1px' }}>
-                      Remaining Balance: <strong>₹{Number(p.remainingBalance || 0).toFixed(2)}</strong>
+                      {Number(p.closingAdvance || 0) > 0
+                        ? <>Carried Forward Advance: <strong>₹{Number(p.closingAdvance).toFixed(2)}</strong></>
+                        : <>Remaining Balance: <strong>₹{Number(p.remainingBalance || 0).toFixed(2)}</strong></>}
                     </div>
                   </div>
                 </div>

@@ -1,24 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Building2,
-  Bell,
-  User,
-  ChevronDown,
-  Plus,
-  DoorClosed,
-  Phone,
-  MessageSquare,
-  Zap,
-  CheckCircle2,
-  ChevronRight,
-  AlertCircle,
-  FileText,
-  UserPlus,
-  X,
-  AlertTriangle,
-} from 'lucide-react';
 import BottomNav from '../components/BottomNav';
+import PropertyHeader from '../components/dashboard/PropertyHeader';
+import { VasatiqLoadingState } from '../components/VasatiqLogo';
+import { AppIcon, IconTile } from '../components/AppIcons';
 import { usePropertySetup } from '../context/PropertySetupContext';
 import { propertyAPI } from '../services/api';
 
@@ -112,6 +97,10 @@ export default function Rooms() {
   const occupiedCount = roomsList.filter((r) => r.status === 'OCCUPIED').length;
   const vacantCount = roomsList.filter((r) => r.status === 'VACANT').length;
   const totalPotential = roomsList.reduce((sum, r) => sum + (Number(r.monthlyRent) || 0), 0);
+  const activeRent = roomsList
+    .filter((r) => r.status === 'OCCUPIED')
+    .reduce((sum, r) => sum + (Number(r.monthlyRent) || 0), 0);
+  const occupancyRate = roomsList.length > 0 ? Math.round((occupiedCount / roomsList.length) * 100) : 0;
 
   // Duplicate room check
   const isDuplicateNumber = useMemo(() => {
@@ -208,39 +197,16 @@ export default function Rooms() {
   if (loading) {
     return (
       <div className="app-viewport">
-        <div className="app-shell" style={{ maxWidth: '520px', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-          <header
-            style={{
-              height: '64px',
-              padding: '0 16px',
-              display: 'flex',
-              alignItems: 'center',
-              backgroundColor: '#FFFFFF',
-              borderBottom: '1px solid var(--color-border)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '10px',
-                  backgroundColor: '#0F172A',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#60A5FA',
-                }}
-              >
-                <Building2 size={20} />
-              </div>
-              <span style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--color-text-main)' }}>RentManager Pro</span>
-            </div>
-          </header>
-          <div className="app-content" style={{ padding: '40px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', flex: 1 }}>
-            <div style={{ width: '32px', height: '32px', border: '3px solid #E2E8F0', borderTopColor: 'var(--color-interactive)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-            <span style={{ fontSize: '13.5px', color: '#64748B', fontWeight: 600 }}>Loading rooms inventory...</span>
-          </div>
+        <div className="app-shell dashboard-shell" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+          <PropertyHeader
+            propertyName={ctxPropName || 'My Property'}
+            ownerName={owner?.fullName}
+            showContextStrip={false}
+            onSwitchProperty={() => navigate('/properties/select')}
+            onOpenSettings={() => navigate('/more')}
+            onNavigate={(path) => navigate(path)}
+          />
+          <VasatiqLoadingState message="Loading rooms inventory..." />
           <BottomNav />
         </div>
       </div>
@@ -250,21 +216,17 @@ export default function Rooms() {
   if (error) {
     return (
       <div className="app-viewport">
-        <div className="app-shell" style={{ maxWidth: '520px', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-          <header
-            style={{
-              height: '64px',
-              padding: '0 16px',
-              display: 'flex',
-              alignItems: 'center',
-              backgroundColor: '#FFFFFF',
-              borderBottom: '1px solid var(--color-border)',
-            }}
-          >
-            <span style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--color-text-main)' }}>RentManager Pro</span>
-          </header>
+        <div className="app-shell dashboard-shell" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+          <PropertyHeader
+            propertyName={ctxPropName || 'My Property'}
+            ownerName={owner?.fullName}
+            showContextStrip={false}
+            onSwitchProperty={() => navigate('/properties/select')}
+            onOpenSettings={() => navigate('/more')}
+            onNavigate={(path) => navigate(path)}
+          />
           <div className="app-content" style={{ padding: '40px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '14px', flex: 1, textAlign: 'center' }}>
-            <AlertTriangle size={40} color="#DC2626" />
+            <AppIcon name="outstanding" size={34} color="#DC2626" />
             <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--color-text-main)' }}>{error}</div>
             <button
               type="button"
@@ -291,210 +253,189 @@ export default function Rooms() {
 
   return (
     <div className="app-viewport">
-      <div className="app-shell" style={{ maxWidth: '520px', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-        {/* Top Header */}
-        <header
-          style={{
-            height: '64px',
-            padding: '0 16px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            backgroundColor: '#FFFFFF',
-            borderBottom: '1px solid var(--color-border)',
-            position: 'sticky',
-            top: 0,
-            zIndex: 40,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                backgroundColor: '#0F172A',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#60A5FA',
-                boxShadow: '0 2px 6px rgba(15,23,42,0.15)',
-              }}
-            >
-              <Building2 size={20} />
-            </div>
-
-            <div>
-              <div style={{ fontSize: '15.5px', fontWeight: 800, color: 'var(--color-text-main)', letterSpacing: '-0.01em' }}>
-                RentManager Pro
-              </div>
-              <div
-                onClick={() => navigate('/more')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  color: 'var(--color-interactive)',
-                  letterSpacing: '0.04em',
-                  textTransform: 'uppercase',
-                  cursor: 'pointer',
-                  marginTop: '1px',
-                }}
-              >
-                <span>🏢 {propertyDetails?.propertyName || ctxPropName || 'My Property'}</span>
-                <ChevronDown size={13} strokeWidth={2.5} />
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{ position: 'relative', cursor: 'pointer' }} onClick={() => navigate('/home')}>
-              <button
-                type="button"
-                className="icon-btn-header"
-                aria-label="Notifications"
-                style={{ width: '36px', height: '36px' }}
-              >
-                <Bell size={19} />
-              </button>
-            </div>
-
-            <div
-              className="user-avatar-circle"
-              onClick={() => navigate('/more')}
-              title="Owner Profile"
-              style={{ cursor: 'pointer', backgroundColor: '#0F172A', color: '#FFFFFF', width: '34px', height: '34px', fontSize: '13px' }}
-            >
-              {owner?.fullName ? owner.fullName.charAt(0) : <User size={17} />}
-            </div>
-          </div>
-        </header>
+      <div className="app-shell dashboard-shell" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <PropertyHeader
+          propertyName={propertyDetails?.propertyName || ctxPropName || 'My Property'}
+          ownerName={owner?.fullName}
+          showContextStrip={false}
+          onSwitchProperty={() => navigate('/properties/select')}
+          onOpenSettings={() => navigate('/more')}
+          onNavigate={(path) => navigate(path)}
+        />
 
         {/* Content Body */}
-        <div className="app-content" style={{ padding: '16px', gap: '16px', flex: 1, paddingBottom: '90px' }}>
+        <div className="app-content" style={{ padding: '16px', gap: '16px', flex: 1, paddingBottom: '96px' }}>
           {/* Page Title & Add Room Button */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' }}>
-            <h1 style={{ fontSize: '24px', fontWeight: 900, color: 'var(--color-text-main)' }}>
-              Rooms <span style={{ color: 'var(--color-interactive)' }}>({roomsList.length})</span>
-            </h1>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginTop: '2px' }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h1 style={{ fontSize: '24px', fontWeight: 900, color: 'var(--color-text-main)' }}>
+                  Rooms
+                </h1>
+                <span
+                  style={{
+                    backgroundColor: '#EFF6FF',
+                    color: 'var(--color-interactive)',
+                    border: '1px solid #DBEAFE',
+                    borderRadius: '9999px',
+                    padding: '2px 9px',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                  }}
+                >
+                  {roomsList.length} Total
+                </span>
+              </div>
+              <div style={{ fontSize: '12px', color: '#64748B', marginTop: '3px' }}>
+                {propertyDetails?.propertyName || ctxPropName || 'My Property'} • {occupiedCount} occupied, {vacantCount} available
+              </div>
+            </div>
 
             <button
               type="button"
               onClick={handleOpenAddModal}
               style={{
-                backgroundColor: '#0F172A',
+                backgroundColor: 'var(--color-interactive)',
                 color: '#FFFFFF',
                 border: 'none',
-                borderRadius: '8px',
-                padding: '8px 14px',
-                fontSize: '13px',
+                borderRadius: '10px',
+                padding: '9px 14px',
+                fontSize: '12.5px',
                 fontWeight: 700,
                 display: 'flex',
                 alignItems: 'center',
-                gap: '6px',
+                gap: '5px',
                 cursor: 'pointer',
-                boxShadow: '0 2px 6px rgba(15,23,42,0.15)',
+                boxShadow: '0 2px 6px rgba(29, 78, 216, 0.25)',
+                flexShrink: 0,
               }}
             >
-              <Plus size={16} strokeWidth={2.6} />
+              <AppIcon name="add" size={18} color="#FFFFFF" />
               <span>Add Room</span>
             </button>
           </div>
 
-          {/* Monthly Rent Potential Card */}
+          {/* Rooms & Occupancy Summary Card (Matches Home & Bills Overview Style) */}
           <div
             style={{
-              backgroundColor: '#EFF6FF',
-              border: '1px solid #DBEAFE',
+              backgroundColor: '#FFFFFF',
+              border: '1px solid var(--color-border)',
               borderRadius: '16px',
               padding: '16px',
               display: 'flex',
               flexDirection: 'column',
-              gap: '6px',
+              gap: '12px',
               boxShadow: 'var(--shadow-subtle)',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <span
-                  style={{
-                    backgroundColor: '#FFFFFF',
-                    color: '#166534',
-                    border: '1px solid #BBF7D0',
-                    borderRadius: '9999px',
-                    padding: '2px 8px',
-                    fontSize: '11px',
-                    fontWeight: 800,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
-                >
-                  <span style={{ width: '5px', height: '5px', borderRadius: '50%', backgroundColor: '#16A34A' }} />
-                  {occupiedCount} Occupied
-                </span>
-
-                <span
-                  style={{
-                    backgroundColor: '#FFFFFF',
-                    color: '#64748B',
-                    border: '1px solid #E2E8F0',
-                    borderRadius: '9999px',
-                    padding: '2px 8px',
-                    fontSize: '11px',
-                    fontWeight: 800,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
-                >
-                  <span style={{ width: '5px', height: '5px', borderRadius: '50%', backgroundColor: '#64748B' }} />
-                  {vacantCount} Vacant
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <IconTile name="property" tone="active" boxSize={28} iconSize={15} radius={8} />
+                <span style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', letterSpacing: '0.05em' }}>
+                  MONTHLY RENT POTENTIAL
                 </span>
               </div>
 
-              <div
+              <span
                 style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '8px',
-                  backgroundColor: '#FFFFFF',
-                  border: '1px solid #DBEAFE',
-                  display: 'flex',
+                  backgroundColor: occupancyRate >= 70 ? '#DCFCE7' : '#EFF6FF',
+                  color: occupancyRate >= 70 ? '#166534' : 'var(--color-interactive)',
+                  border: `1px solid ${occupancyRate >= 70 ? '#BBF7D0' : '#DBEAFE'}`,
+                  borderRadius: '9999px',
+                  padding: '2px 9px',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'var(--color-interactive)',
+                  gap: '4px',
                 }}
               >
-                <Building2 size={18} />
+                <AppIcon name="financialActivity" size={14} color={occupancyRate >= 70 ? '#166534' : '#2563EB'} />
+                <span>{occupancyRate}% Occupied</span>
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+              <div className="tabular-nums" style={{ fontSize: '26px', fontWeight: 900, color: '#0F172A', lineHeight: 1.05, letterSpacing: '-0.02em' }}>
+                ₹{Number(totalPotential).toLocaleString('en-IN')}
+                <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748B', marginLeft: '4px' }}>/mo</span>
               </div>
+              <span className="tabular-nums" style={{ fontSize: '12px', fontWeight: 700, color: '#16A34A' }}>
+                ₹{Number(activeRent).toLocaleString('en-IN')} active rent
+              </span>
             </div>
 
-            <div style={{ fontSize: '12px', color: '#64748B', fontWeight: 600, marginTop: '2px' }}>
-              Monthly Rent Potential
+            {/* Occupancy Progress Bar */}
+            <div
+              style={{
+                width: '100%',
+                height: '6px',
+                backgroundColor: '#F1F5F9',
+                borderRadius: '9999px',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  width: `${roomsList.length > 0 ? Math.min(100, Math.max(4, occupancyRate)) : 0}%`,
+                  height: '100%',
+                  backgroundColor: occupancyRate >= 70 ? '#16A34A' : 'var(--color-interactive)',
+                  borderRadius: '9999px',
+                  transition: 'width 0.3s ease',
+                }}
+              />
             </div>
 
-            <div className="tabular-nums" style={{ fontSize: '26px', fontWeight: 900, color: 'var(--color-text-main)' }}>
-              ₹{Number(totalPotential).toLocaleString('en-IN')}
+            {/* 3 Clean Clickable Stat Columns */}
+            <div
+              style={{
+                backgroundColor: '#F8FAFC',
+                borderRadius: '12px',
+                padding: '10px 8px',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                gap: '4px',
+                border: '1px solid #E2E8F0',
+              }}
+            >
+              <div onClick={() => setActiveFilter('ALL')} style={{ textAlign: 'center', cursor: 'pointer' }}>
+                <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>Total Rooms</div>
+                <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
+                  {roomsList.length}
+                </div>
+              </div>
+
+              <div onClick={() => setActiveFilter('OCCUPIED')} style={{ textAlign: 'center', cursor: 'pointer', borderLeft: '1px solid #E2E8F0' }}>
+                <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>Occupied</div>
+                <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 800, color: '#16A34A', marginTop: '2px' }}>
+                  {occupiedCount}
+                </div>
+              </div>
+
+              <div onClick={() => setActiveFilter('VACANT')} style={{ textAlign: 'center', cursor: 'pointer', borderLeft: '1px solid #E2E8F0' }}>
+                <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>Vacant</div>
+                <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 800, color: vacantCount > 0 ? '#D97706' : '#0F172A', marginTop: '2px' }}>
+                  {vacantCount}
+                </div>
+              </div>
             </div>
           </div>
 
           {/* Filter Tabs */}
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
               onClick={() => setActiveFilter('ALL')}
               style={{
                 backgroundColor: activeFilter === 'ALL' ? 'var(--color-interactive)' : '#FFFFFF',
                 color: activeFilter === 'ALL' ? '#FFFFFF' : '#475569',
-                border: activeFilter === 'ALL' ? 'none' : '1px solid var(--color-border)',
+                border: activeFilter === 'ALL' ? '1px solid var(--color-interactive)' : '1px solid var(--color-border)',
                 borderRadius: '9999px',
                 padding: '6px 14px',
                 fontSize: '12.5px',
                 fontWeight: 700,
                 cursor: 'pointer',
+                boxShadow: activeFilter === 'ALL' ? '0 2px 8px rgba(29, 78, 216, 0.22)' : 'var(--shadow-subtle)',
                 transition: 'all 0.15s ease',
               }}
             >
@@ -507,16 +448,21 @@ export default function Rooms() {
               style={{
                 backgroundColor: activeFilter === 'OCCUPIED' ? 'var(--color-interactive)' : '#FFFFFF',
                 color: activeFilter === 'OCCUPIED' ? '#FFFFFF' : '#475569',
-                border: activeFilter === 'OCCUPIED' ? 'none' : '1px solid var(--color-border)',
+                border: activeFilter === 'OCCUPIED' ? '1px solid var(--color-interactive)' : '1px solid var(--color-border)',
                 borderRadius: '9999px',
                 padding: '6px 14px',
                 fontSize: '12.5px',
                 fontWeight: 700,
                 cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: activeFilter === 'OCCUPIED' ? '0 2px 8px rgba(29, 78, 216, 0.22)' : 'var(--shadow-subtle)',
                 transition: 'all 0.15s ease',
               }}
             >
-              Occupied ({occupiedCount})
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: activeFilter === 'OCCUPIED' ? '#FFFFFF' : '#16A34A' }} />
+              <span>Occupied ({occupiedCount})</span>
             </button>
 
             <button
@@ -525,21 +471,26 @@ export default function Rooms() {
               style={{
                 backgroundColor: activeFilter === 'VACANT' ? 'var(--color-interactive)' : '#FFFFFF',
                 color: activeFilter === 'VACANT' ? '#FFFFFF' : '#475569',
-                border: activeFilter === 'VACANT' ? 'none' : '1px solid var(--color-border)',
+                border: activeFilter === 'VACANT' ? '1px solid var(--color-interactive)' : '1px solid var(--color-border)',
                 borderRadius: '9999px',
                 padding: '6px 14px',
                 fontSize: '12.5px',
                 fontWeight: 700,
                 cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: activeFilter === 'VACANT' ? '0 2px 8px rgba(29, 78, 216, 0.22)' : 'var(--shadow-subtle)',
                 transition: 'all 0.15s ease',
               }}
             >
-              Vacant ({vacantCount})
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: activeFilter === 'VACANT' ? '#FFFFFF' : '#D97706' }} />
+              <span>Vacant ({vacantCount})</span>
             </button>
           </div>
 
           {/* Rooms Inventory List */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div className="page-cards-grid">
             {filteredRooms.map((room) => {
               const isOccupied = room.status === 'OCCUPIED';
 
@@ -548,7 +499,7 @@ export default function Rooms() {
                   key={room.id}
                   style={{
                     backgroundColor: '#FFFFFF',
-                    border: '1px solid var(--color-border)',
+                    border: isOccupied ? '1px solid var(--color-border)' : '1px solid #E2E8F0',
                     borderRadius: '16px',
                     padding: '16px',
                     display: 'flex',
@@ -564,15 +515,15 @@ export default function Rooms() {
                         style={{
                           width: '42px',
                           height: '42px',
-                          borderRadius: '10px',
-                          backgroundColor: '#EFF6FF',
-                          border: '1px solid #DBEAFE',
+                          borderRadius: '11px',
+                          backgroundColor: isOccupied ? '#EFF6FF' : '#F8FAFC',
+                          border: isOccupied ? '1px solid #DBEAFE' : '1px solid #E2E8F0',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           fontSize: '15px',
-                          fontWeight: 800,
-                          color: 'var(--color-interactive)',
+                          fontWeight: 900,
+                          color: isOccupied ? 'var(--color-interactive)' : '#475569',
                         }}
                       >
                         {room.roomNumber}
@@ -583,7 +534,7 @@ export default function Rooms() {
                           <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--color-text-main)' }}>
                             Room {room.roomNumber}
                           </span>
-                          <span style={{ fontSize: '12px', color: '#64748B' }}>
+                          <span style={{ fontSize: '12px', color: '#64748B', fontWeight: 600 }}>
                             {room.floor}
                           </span>
                         </div>
@@ -595,27 +546,20 @@ export default function Rooms() {
 
                     <span
                       style={{
-                        backgroundColor: isOccupied ? '#EFF6FF' : '#F1F5F9',
-                        color: isOccupied ? 'var(--color-interactive)' : '#475569',
-                        border: isOccupied ? '1px solid #DBEAFE' : '1px solid #E2E8F0',
+                        backgroundColor: isOccupied ? '#DCFCE7' : '#FEF3C7',
+                        color: isOccupied ? '#166534' : '#B45309',
+                        border: isOccupied ? '1px solid #BBF7D0' : '1px solid #FDE68A',
                         borderRadius: '9999px',
-                        padding: '3px 8px',
+                        padding: '3px 9px',
                         fontSize: '10.5px',
                         fontWeight: 800,
                         letterSpacing: '0.04em',
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '4px',
+                        gap: '5px',
                       }}
                     >
-                      <span
-                        style={{
-                          width: '5px',
-                          height: '5px',
-                          borderRadius: '50%',
-                          backgroundColor: isOccupied ? 'var(--color-interactive)' : '#64748B',
-                        }}
-                      />
+                      <AppIcon name={isOccupied ? 'occupied' : 'vacant'} size={13} color={isOccupied ? '#166534' : '#B45309'} />
                       {room.status}
                     </span>
                   </div>
@@ -630,38 +574,40 @@ export default function Rooms() {
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        border: '1px solid #F1F5F9',
+                        border: '1px solid #E2E8F0',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                         <div
                           style={{
                             width: '36px',
                             height: '36px',
                             borderRadius: '50%',
-                            backgroundColor: '#DBEAFE',
+                            backgroundColor: '#EFF6FF',
                             color: '#1E40AF',
+                            border: '1px solid #DBEAFE',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                             fontSize: '13px',
                             fontWeight: 800,
+                            flexShrink: 0,
                           }}
                         >
                           {room.tenantInitials || 'AP'}
                         </div>
 
-                        <div>
-                          <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--color-text-main)' }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--color-text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {room.tenantName}
                           </div>
-                          <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                          <div style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 500 }}>
                             {room.tenantMobile}
                           </div>
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexShrink: 0 }}>
                         <a
                           href={`tel:${room.tenantMobile?.replace(/\s+/g, '')}`}
                           style={{
@@ -669,16 +615,16 @@ export default function Rooms() {
                             height: '32px',
                             borderRadius: '8px',
                             backgroundColor: '#FFFFFF',
-                            border: '1px solid var(--color-border)',
+                            border: '1px solid #E2E8F0',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            color: 'var(--color-text-main)',
+                            color: '#2563EB',
                             textDecoration: 'none',
                           }}
                           title="Call Tenant"
                         >
-                          <Phone size={15} />
+                          <AppIcon name="contact" size={16} color="#2563EB" />
                         </a>
 
                         <a
@@ -690,16 +636,16 @@ export default function Rooms() {
                             height: '32px',
                             borderRadius: '8px',
                             backgroundColor: '#FFFFFF',
-                            border: '1px solid var(--color-border)',
+                            border: '1px solid #E2E8F0',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            color: 'var(--color-text-main)',
+                            color: '#16A34A',
                             textDecoration: 'none',
                           }}
                           title="WhatsApp Message"
                         >
-                          <MessageSquare size={15} />
+                          <AppIcon name="whatsapp" size={16} color="#16A34A" />
                         </a>
                       </div>
                     </div>
@@ -709,29 +655,16 @@ export default function Rooms() {
                   {!isOccupied && (
                     <div
                       style={{
-                        backgroundColor: '#EFF6FF',
+                        backgroundColor: '#F8FAFC',
                         borderRadius: '12px',
-                        padding: '12px 14px',
+                        padding: '10px 12px',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '12px',
-                        border: '1px solid #DBEAFE',
+                        border: '1px solid #E2E8F0',
                       }}
                     >
-                      <div
-                        style={{
-                          width: '36px',
-                          height: '36px',
-                          borderRadius: '10px',
-                          backgroundColor: '#DBEAFE',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: 'var(--color-interactive)',
-                        }}
-                      >
-                        <UserPlus size={18} />
-                      </div>
+                      <IconTile name="onboarding" tone="warning" boxSize={36} iconSize={18} radius={10} />
 
                       <div>
                         <div style={{ fontSize: '13.5px', fontWeight: 800, color: 'var(--color-text-main)' }}>
@@ -748,23 +681,24 @@ export default function Rooms() {
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                     <div
                       style={{
-                        backgroundColor: '#EFF6FF',
+                        backgroundColor: '#F8FAFC',
                         borderRadius: '10px',
-                        padding: '8px 12px',
-                        border: '1px solid #DBEAFE',
+                        padding: '9px 12px',
+                        border: '1px solid #E2E8F0',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                         <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
                           {isOccupied ? 'Monthly Rent' : 'Standard Rent'}
                         </span>
                         {room.isCustomRent && (
                           <span
                             style={{
-                              backgroundColor: '#DBEAFE',
+                              backgroundColor: '#EFF6FF',
                               color: 'var(--color-interactive)',
-                              borderRadius: '3px',
-                              padding: '1px 4px',
+                              border: '1px solid #DBEAFE',
+                              borderRadius: '4px',
+                              padding: '0 4px',
                               fontSize: '9.5px',
                               fontWeight: 800,
                             }}
@@ -773,7 +707,7 @@ export default function Rooms() {
                           </span>
                         )}
                       </div>
-                      <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 800, marginTop: '2px' }}>
+                      <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginTop: '3px' }}>
                         ₹{Number(room.monthlyRent ?? propertyDetails?.defaultBaseRent ?? 0).toLocaleString('en-IN')}{' '}
                         <span style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 500 }}>/mo</span>
                       </div>
@@ -781,16 +715,16 @@ export default function Rooms() {
 
                     <div
                       style={{
-                        backgroundColor: '#EFF6FF',
+                        backgroundColor: '#F8FAFC',
                         borderRadius: '10px',
-                        padding: '8px 12px',
-                        border: '1px solid #DBEAFE',
+                        padding: '9px 12px',
+                        border: '1px solid #E2E8F0',
                       }}
                     >
                       <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
                         Electricity
                       </div>
-                      <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 800, marginTop: '2px' }}>
+                      <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginTop: '3px' }}>
                         ₹{Number(room.electricityRate ?? propertyDetails?.defaultElectricityRate ?? 0).toFixed(2)}{' '}
                         <span style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 500 }}>/unit</span>
                       </div>
@@ -801,7 +735,7 @@ export default function Rooms() {
                   {room.meterStatus && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#475569' }}>
-                        <Zap size={14} color="#16A34A" />
+                        <AppIcon name="electricity" size={16} color="#16A34A" />
                         <span>{room.meterStatus}</span>
                       </div>
 
@@ -825,7 +759,7 @@ export default function Rooms() {
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <FileText size={16} color="#DC2626" />
+                        <AppIcon name="invoice" size={18} color="#DC2626" />
                         <div>
                           <div style={{ fontSize: '12px', fontWeight: 700, color: '#991B1B' }}>
                             {room.pendingWarning}
@@ -863,8 +797,8 @@ export default function Rooms() {
                       style={{
                         width: '100%',
                         height: '40px',
-                        backgroundColor: '#FFFFFF',
-                        border: '1px solid var(--color-border)',
+                        backgroundColor: '#F8FAFC',
+                        border: '1px solid #E2E8F0',
                         borderRadius: '10px',
                         color: 'var(--color-text-main)',
                         fontSize: '13px',
@@ -878,7 +812,7 @@ export default function Rooms() {
                       }}
                     >
                       <span>View Room</span>
-                      <ChevronRight size={15} />
+                      <AppIcon name="chevronRight" size={16} color="#2563EB" />
                     </button>
                   ) : (
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
@@ -887,8 +821,8 @@ export default function Rooms() {
                         onClick={() => navigate(`/rooms/${room.roomNumber}`)}
                         style={{
                           height: '40px',
-                          backgroundColor: '#FFFFFF',
-                          border: '1px solid var(--color-border)',
+                          backgroundColor: '#F8FAFC',
+                          border: '1px solid #E2E8F0',
                           borderRadius: '10px',
                           color: 'var(--color-text-main)',
                           fontSize: '13px',
@@ -901,7 +835,7 @@ export default function Rooms() {
                         }}
                       >
                         <span>View Room</span>
-                        <ChevronRight size={15} />
+                        <AppIcon name="chevronRight" size={16} color="#64748B" />
                       </button>
 
                       <button
@@ -920,9 +854,10 @@ export default function Rooms() {
                           justifyContent: 'center',
                           gap: '6px',
                           cursor: 'pointer',
+                          boxShadow: '0 2px 6px rgba(29, 78, 216, 0.22)',
                         }}
                       >
-                        <Plus size={15} strokeWidth={2.6} />
+                        <AppIcon name="add" size={18} color="#FFFFFF" />
                         <span>Add Tenant</span>
                       </button>
                     </div>
@@ -971,7 +906,7 @@ export default function Rooms() {
                   onClick={() => setShowAddRoomModal(false)}
                   style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}
                 >
-                  <X size={20} />
+                  <AppIcon name="close" size={20} color="#64748B" />
                 </button>
               </div>
 

@@ -90,16 +90,22 @@ public class PaymentService {
         Double totalPayable = bill != null
                 ? (bill.getAmountPayable() != null ? bill.getAmountPayable() : (bill.getTotalPayable() != null ? bill.getTotalPayable() : 0.0))
                 : amountReceived;
+        boolean collectingRemainingDue = bill != null
+                && bill.getClosingDue() != null && bill.getClosingDue() > 0
+                && bill.getAmountReceived() != null && bill.getAmountReceived() > 0;
+        double effectiveTargetDue = collectingRemainingDue ? bill.getClosingDue() : totalPayable;
         Double remainingBalance = 0.0;
         String settledPercentage = "100% SETTLED";
         String status = "TRANSACTION SETTLED";
 
         if (bill != null) {
-            double diff = totalPayable - amountReceived;
+            double priorReceived = collectingRemainingDue ? bill.getAmountReceived() : 0.0;
+            double diff = effectiveTargetDue - amountReceived;
             if (diff > 0.01) {
                 // Partial payment
                 remainingBalance = Math.round(diff * 100.0) / 100.0;
-                double pct = totalPayable > 0 ? (amountReceived / totalPayable) * 100.0 : 100.0;
+                double totalPaidSoFar = priorReceived + amountReceived;
+                double pct = totalPayable > 0 ? Math.min(100.0, (totalPaidSoFar / totalPayable) * 100.0) : 100.0;
                 settledPercentage = String.format("%.0f%% SETTLED", pct);
                 status = "PARTIALLY SETTLED";
 
@@ -107,7 +113,7 @@ public class PaymentService {
                 bill.setClosingDue(remainingBalance);
                 bill.setClosingAdvance(0.0);
                 bill.setBalance(remainingBalance);
-                settlePriorBills(bill, amountReceived);
+                settlePriorBills(bill, totalPaidSoFar);
             } else if (diff < -0.01) {
                 // Excess payment / advance
                 double advance = Math.round(Math.abs(diff) * 100.0) / 100.0;
@@ -119,7 +125,7 @@ public class PaymentService {
                 bill.setClosingDue(0.0);
                 bill.setClosingAdvance(advance);
                 bill.setBalance(-advance);
-                settlePriorBills(bill, totalPayable);
+                settlePriorBills(bill, priorReceived + effectiveTargetDue);
             } else {
                 // Exact settlement
                 remainingBalance = 0.0;
@@ -130,10 +136,10 @@ public class PaymentService {
                 bill.setClosingDue(0.0);
                 bill.setClosingAdvance(0.0);
                 bill.setBalance(0.0);
-                settlePriorBills(bill, totalPayable);
+                settlePriorBills(bill, priorReceived + effectiveTargetDue);
             }
 
-            bill.setAmountReceived(amountReceived);
+            bill.setAmountReceived(Math.round((priorReceived + amountReceived) * 100.0) / 100.0);
             bill.setPaymentDate(paymentDateStr);
             billRepository.save(bill);
         }
@@ -176,6 +182,9 @@ public class PaymentService {
                     pb.setClosingDue(0.0);
                     pb.setBalance(0.0);
                     pb.setStatus("PAID");
+                    if ((pb.getPaymentDate() == null || pb.getPaymentDate().isEmpty()) && currentBill.getPaymentDate() != null) {
+                        pb.setPaymentDate(currentBill.getPaymentDate());
+                    }
                     billRepository.save(pb);
                 } else if (remainingPool > 0) {
                     double newDue = Math.round((due - remainingPool) * 100.0) / 100.0;
@@ -188,6 +197,9 @@ public class PaymentService {
                 pb.setStatus("PAID");
                 pb.setClosingDue(0.0);
                 pb.setBalance(0.0);
+                if ((pb.getPaymentDate() == null || pb.getPaymentDate().isEmpty()) && currentBill.getPaymentDate() != null) {
+                    pb.setPaymentDate(currentBill.getPaymentDate());
+                }
                 billRepository.save(pb);
             }
         }
@@ -215,7 +227,7 @@ public class PaymentService {
 
         if (p == null) {
             User owner = getCurrentAuthenticatedUser();
-            Property prop = propertyRepository.findFirstByUserOrderByIdDesc(owner).orElse(null);
+            Property prop = PropertySelection.findForOwner(propertyRepository, owner).orElse(null);
             if (prop != null) {
                 List<Payment> payments = paymentRepository.findByPropertyOrderByIdDesc(prop);
                 if (!payments.isEmpty()) {
@@ -248,6 +260,8 @@ public class PaymentService {
         receipt.put("paymentDate", p.getPaymentDate());
         receipt.put("settledPercentage", p.getSettledPercentage());
         receipt.put("remainingBalance", p.getRemainingBalance());
+        receipt.put("closingAdvance", b != null && b.getClosingAdvance() != null ? b.getClosingAdvance() : 0.0);
+        receipt.put("closingDue", b != null && b.getClosingDue() != null ? b.getClosingDue() : p.getRemainingBalance());
         receipt.put("tenantId", t != null ? t.getId() : null);
         receipt.put("tenantName", t != null ? t.getFullName() : "Tenant");
         receipt.put("assignedUnit", room != null ? ("Room " + room.getRoomNumber()) : "Unit N/A");

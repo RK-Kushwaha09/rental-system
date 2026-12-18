@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   SlidersHorizontal,
   Info,
@@ -19,6 +19,12 @@ import { usePropertySetup } from '../context/PropertySetupContext';
 
 export default function PricingSetup() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isPropertySwitch = location.state?.propertySetupFlow === 'switch';
+  const navigateSetup = (path) => navigate(path, {
+    state: isPropertySwitch ? { propertySetupFlow: 'switch' } : undefined,
+  });
+  const exitSetup = () => navigate(isPropertySwitch ? '/properties/select' : '/login');
   const {
     roomCount,
     defaultMonthlyRent,
@@ -76,8 +82,9 @@ export default function PricingSetup() {
   return (
     <AuthLayout
       title="Property Setup"
-      onBack={() => navigate('/setup/rooms')}
-      onClose={() => navigate('/login')}
+      onBack={() => navigateSetup('/setup/rooms')}
+      onClose={exitSetup}
+      onUserClick={exitSetup}
     >
       <div className="app-content" style={{ paddingTop: '4px' }}>
         {/* Stepper */}
@@ -282,7 +289,7 @@ export default function PricingSetup() {
         <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <Button
             variant="primary"
-            onClick={() => navigate('/setup/review')}
+            onClick={() => navigateSetup('/setup/review')}
             icon={<ArrowRight size={18} strokeWidth={2.4} />}
           >
             Continue to Review
@@ -290,7 +297,7 @@ export default function PricingSetup() {
 
           <button
             type="button"
-            onClick={() => navigate('/setup/rooms')}
+            onClick={() => navigateSetup('/setup/rooms')}
             className="link-btn"
             style={{ fontSize: '13.5px' }}
           >

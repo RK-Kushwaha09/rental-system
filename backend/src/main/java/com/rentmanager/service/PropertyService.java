@@ -187,7 +187,7 @@ public class PropertyService {
     @Transactional(readOnly = true)
     public Map<String, Object> getSetupStatus() {
         User owner = getCurrentAuthenticatedUser();
-        Optional<Property> propOpt = propertyRepository.findFirstByUserOrderByIdDesc(owner);
+        Optional<Property> propOpt = PropertySelection.findForOwner(propertyRepository, owner);
 
         Map<String, Object> res = new HashMap<>();
         boolean hasProp = propOpt.isPresent();
@@ -212,7 +212,29 @@ public class PropertyService {
     @Transactional(readOnly = true)
     public Optional<Property> getCurrentOwnerProperty() {
         User owner = getCurrentAuthenticatedUser();
-        return propertyRepository.findFirstByUserOrderByIdDesc(owner);
+        return PropertySelection.findForOwner(propertyRepository, owner);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Property> getOwnedProperty(String propertyIdentifier) {
+        User owner = getCurrentAuthenticatedUser();
+        if (propertyIdentifier == null || propertyIdentifier.isBlank()
+                || "first".equalsIgnoreCase(propertyIdentifier)) {
+            return PropertySelection.findForOwner(propertyRepository, owner);
+        }
+
+        try {
+            return propertyRepository.findByIdAndUser(Long.parseLong(propertyIdentifier), owner);
+        } catch (NumberFormatException ignored) {
+            return propertyRepository.findByPropertyCode(propertyIdentifier)
+                    .filter(property -> property.getUser() != null
+                            && Objects.equals(property.getUser().getId(), owner.getId()));
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<Property> getOwnedProperties() {
+        return propertyRepository.findByUser(getCurrentAuthenticatedUser());
     }
 
     @Transactional(readOnly = true)
@@ -223,7 +245,7 @@ public class PropertyService {
     @Transactional
     public Property updateCurrentProperty(Map<String, Object> updates) {
         User owner = getCurrentAuthenticatedUser();
-        Property property = propertyRepository.findFirstByUserOrderByIdDesc(owner)
+        Property property = PropertySelection.findForOwner(propertyRepository, owner)
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Property not found"));
 
         if (updates.containsKey("propertyName") && updates.get("propertyName") != null) {
@@ -278,13 +300,15 @@ public class PropertyService {
     @Transactional(readOnly = true)
     public Map<String, Object> getDashboardStats() {
         User owner = getCurrentAuthenticatedUser();
-        Optional<Property> propOpt = propertyRepository.findFirstByUserOrderByIdDesc(owner);
+        Optional<Property> propOpt = PropertySelection.findForOwner(propertyRepository, owner);
 
         Map<String, Object> stats = new HashMap<>();
 
         if (propOpt.isEmpty()) {
             stats.put("hasProperty", false);
-            stats.put("propertyName", "");
+            stats.put("propertyName", owner.getFullName() != null && !owner.getFullName().isBlank()
+                    ? owner.getFullName() + "'s Property"
+                    : "My Property");
             stats.put("address", "");
             stats.put("collectedAmount", 0);
             stats.put("collectedPeriod", "Current Month");
@@ -368,6 +392,7 @@ public class PropertyService {
                 t = p.getBill().getTenant();
             }
             rc.put("tenantName", t != null ? t.getFullName() : "Tenant");
+            rc.put("tenantId", t != null ? t.getId() : null);
             String roomNum = "";
             if (t != null && t.getRoom() != null) {
                 roomNum = t.getRoom().getRoomNumber();
@@ -381,10 +406,11 @@ public class PropertyService {
         // Real Meter Attention
         Map<String, Object> meterAttention = null;
         for (Room r : allRooms) {
-            if (r.getSubMeter() != null && Boolean.FALSE.equals(r.getSubMeter().getReadingLogged())) {
+            if (!"VACANT".equalsIgnoreCase(r.getStatus()) && r.getSubMeter() != null && Boolean.FALSE.equals(r.getSubMeter().getReadingLogged())) {
                 meterAttention = new HashMap<>();
                 meterAttention.put("roomNumber", r.getRoomNumber());
                 meterAttention.put("tenantName", r.getTenant() != null ? r.getTenant().getFullName() : "Tenant");
+                meterAttention.put("tenantId", r.getTenant() != null ? r.getTenant().getId() : null);
                 meterAttention.put("status", "Meter reading pending");
                 meterAttention.put("actionRequired", true);
                 break;
@@ -426,13 +452,24 @@ public class PropertyService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getRoomsInventory() {
         User owner = getCurrentAuthenticatedUser();
-        Optional<Property> propOpt = propertyRepository.findFirstByUserOrderByIdDesc(owner);
+        Optional<Property> propOpt = PropertySelection.findForOwner(propertyRepository, owner);
 
         if (propOpt.isEmpty()) {
             return Collections.emptyList();
         }
 
-        Property property = propOpt.get();
+        return buildRoomsInventory(propOpt.get());
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getRoomsInventory(Long propertyId) {
+        User owner = getCurrentAuthenticatedUser();
+        Property property = propertyRepository.findByIdAndUser(propertyId, owner)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found for owner"));
+        return buildRoomsInventory(property);
+    }
+
+    private List<Map<String, Object>> buildRoomsInventory(Property property) {
         List<Room> rooms = roomRepository.findByPropertyIdOrderByRoomNumberAsc(property.getId());
         List<Map<String, Object>> result = new ArrayList<>();
 
@@ -468,16 +505,21 @@ public class PropertyService {
                     }
                 }
             }
+            if (currentReading == null && "VACANT".equalsIgnoreCase(r.getStatus())) {
+                currentReading = 0.0;
+            }
 
             map.put("currentReading", currentReading);
             map.put("latestReading", currentReading);
             map.put("moveInReading", currentReading);
+            map.put("readingLogged", r.getSubMeter() != null ? r.getSubMeter().getReadingLogged() : null);
 
             Tenant t = r.getTenant();
             if (t == null && "OCCUPIED".equalsIgnoreCase(r.getStatus())) {
                 t = tenantRepository.findByRoom(r).orElse(null);
             }
             if (t != null) {
+                map.put("tenantId", t.getId());
                 map.put("tenantName", t.getFullName());
                 map.put("tenantMobile", t.getMobile());
                 map.put("tenantInitials", t.getInitials());
@@ -498,7 +540,7 @@ public class PropertyService {
     @Transactional
     public Map<String, Object> getRoomDetail(String roomIdentifier) {
         User owner = getCurrentAuthenticatedUser();
-        Property property = propertyRepository.findFirstByUserOrderByIdDesc(owner)
+        Property property = PropertySelection.findForOwner(propertyRepository, owner)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No property found for owner"));
 
         Room room = roomRepository.findByPropertyAndRoomNumber(property, roomIdentifier)
@@ -546,6 +588,8 @@ public class PropertyService {
             tenantMap.put("emergencyContact", tenant.getEmergencyContact());
             tenantMap.put("status", tenant.getStatus());
             tenantMap.put("agreementStatus", tenant.getAgreementStatus());
+            tenantMap.put("openingBalance", tenant.getOpeningBalance());
+            tenantMap.put("currentBalance", tenant.getCurrentBalance());
             detail.put("currentTenant", tenantMap);
             detail.put("tenantName", tenant.getFullName());
             detail.put("tenantMobile", tenant.getMobile());
@@ -565,12 +609,21 @@ public class PropertyService {
             unitsBilled = room.getSubMeter().getUnitsConsumed();
         }
 
-        // Ensure room has all historical records restored if missing
-        ensureHistoricalRecordsForRoom(room, tenant);
-
-        // Dynamically resolve from bills for this room if available
+        // Dynamically resolve from bills for this room & current tenant if available
         List<Bill> roomBills = billRepository.findByRoomId(room.getId());
-        List<Bill> validRoomBills = (roomBills != null) ? new ArrayList<>(roomBills) : new ArrayList<>();
+        final Tenant activeTenantRef = tenant;
+        List<Bill> validRoomBills = new ArrayList<>();
+        if (roomBills != null) {
+            for (Bill b : roomBills) {
+                if (activeTenantRef != null && b.getTenant() != null && !b.getTenant().getId().equals(activeTenantRef.getId())) {
+                    continue;
+                }
+                if (activeTenantRef == null && b.getTenant() != null) {
+                    continue;
+                }
+                validRoomBills.add(b);
+            }
+        }
 
         if (!validRoomBills.isEmpty()) {
             Double minPrev = null;
@@ -625,6 +678,12 @@ public class PropertyService {
             }
         }
 
+        if (room.getSubMeter() == null && validRoomBills.isEmpty()) {
+            initialReading = 0.0;
+            currentReading = 0.0;
+            unitsBilled = 0.0;
+        }
+
         Map<String, Object> submeterMap = new HashMap<>();
         String mCode = room.getSubMeter() != null ? room.getSubMeter().getMeterCode() : ("#E-P" + property.getId() + "-R" + room.getRoomNumber());
         submeterMap.put("id", mCode);
@@ -660,6 +719,7 @@ public class PropertyService {
                 bm.put("amountPayable", b.getAmountPayable() != null ? b.getAmountPayable() : b.getTotalPayable());
                 bm.put("amountReceived", b.getAmountReceived());
                 bm.put("paymentDate", b.getPaymentDate());
+                bm.put("paymentCoveredBy", b.getPaymentCoveredBy());
                 bm.put("closingAdvance", b.getClosingAdvance());
                 bm.put("closingDue", b.getClosingDue());
                 bm.put("balance", b.getBalance());
@@ -690,13 +750,13 @@ public class PropertyService {
                 Long pId = Long.parseLong(propertyId);
                 property = propertyRepository.findByIdAndUser(pId, owner)
                         .or(() -> propertyRepository.findByPropertyCode(propertyId))
-                        .orElseGet(() -> propertyRepository.findFirstByUserOrderByIdDesc(owner).orElse(null));
+                        .orElseGet(() -> PropertySelection.findForOwner(propertyRepository, owner).orElse(null));
             } catch (NumberFormatException e) {
                 property = propertyRepository.findByPropertyCode(propertyId)
-                        .orElseGet(() -> propertyRepository.findFirstByUserOrderByIdDesc(owner).orElse(null));
+                        .orElseGet(() -> PropertySelection.findForOwner(propertyRepository, owner).orElse(null));
             }
         } else {
-            property = propertyRepository.findFirstByUserOrderByIdDesc(owner).orElse(null);
+            property = PropertySelection.findForOwner(propertyRepository, owner).orElse(null);
         }
 
         if (property == null) {
@@ -811,7 +871,7 @@ public class PropertyService {
     @Transactional
     public Room updateRoom(String roomIdentifier, Map<String, Object> roomData) {
         User owner = getCurrentAuthenticatedUser();
-        Property property = propertyRepository.findFirstByUserOrderByIdDesc(owner)
+        Property property = PropertySelection.findForOwner(propertyRepository, owner)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No property found for owner"));
 
         Room room = roomRepository.findByPropertyAndRoomNumber(property, roomIdentifier)
@@ -859,7 +919,7 @@ public class PropertyService {
     @Transactional
     public Map<String, Object> vacateRoom(String roomIdentifier) {
         User owner = getCurrentAuthenticatedUser();
-        Property property = propertyRepository.findFirstByUserOrderByIdDesc(owner)
+        Property property = PropertySelection.findForOwner(propertyRepository, owner)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No property found for owner"));
 
         Room room = roomRepository.findByPropertyAndRoomNumber(property, roomIdentifier)
@@ -903,7 +963,7 @@ public class PropertyService {
     @Transactional
     public Map<String, Object> saveRoomHistory(String roomIdentifier, Map<String, Object> payload) {
         User owner = getCurrentAuthenticatedUser();
-        Property property = propertyRepository.findFirstByUserOrderByIdDesc(owner)
+        Property property = PropertySelection.findForOwner(propertyRepository, owner)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No property found for owner"));
 
         Room room = roomRepository.findByPropertyAndRoomNumber(property, roomIdentifier)
@@ -932,12 +992,40 @@ public class PropertyService {
                     ? payload.get("historicalRecords")
                     : payload.get("records"));
 
-            // Remove existing bills and their linked payments for this room
+            // Snapshot existing bill/payment metadata before replacing in chronological order
             List<Bill> existingBills = billRepository.findByRoomId(room.getId());
+            Map<Long, String> existingInvById = new HashMap<>();
+            Map<Long, String> existingPayMethodByBillId = new HashMap<>();
+            Map<Long, String> existingReceiptByBillId = new HashMap<>();
+            Map<Long, String> existingTxRefByBillId = new HashMap<>();
+            Map<Long, String> existingDueDateByBillId = new HashMap<>();
+            Map<String, String> existingPayMethodByInv = new HashMap<>();
+            Map<String, String> existingReceiptByInv = new HashMap<>();
+            Map<String, String> existingTxRefByInv = new HashMap<>();
+            Map<String, String> existingDueDateByInv = new HashMap<>();
+
             if (existingBills != null && !existingBills.isEmpty()) {
                 for (Bill b : existingBills) {
+                    if (b.getId() != null) {
+                        existingInvById.put(b.getId(), b.getInvoiceNumber());
+                        existingDueDateByBillId.put(b.getId(), b.getDueDate());
+                    }
+                    if (b.getInvoiceNumber() != null) {
+                        existingDueDateByInv.put(b.getInvoiceNumber(), b.getDueDate());
+                    }
                     List<Payment> linkedPayments = paymentRepository.findByBillId(b.getId());
                     if (linkedPayments != null && !linkedPayments.isEmpty()) {
+                        Payment firstPay = linkedPayments.get(0);
+                        if (b.getId() != null) {
+                            existingPayMethodByBillId.put(b.getId(), firstPay.getPaymentMethod());
+                            existingReceiptByBillId.put(b.getId(), firstPay.getReceiptNumber());
+                            existingTxRefByBillId.put(b.getId(), firstPay.getTransactionRef());
+                        }
+                        if (b.getInvoiceNumber() != null) {
+                            existingPayMethodByInv.put(b.getInvoiceNumber(), firstPay.getPaymentMethod());
+                            existingReceiptByInv.put(b.getInvoiceNumber(), firstPay.getReceiptNumber());
+                            existingTxRefByInv.put(b.getInvoiceNumber(), firstPay.getTransactionRef());
+                        }
                         paymentRepository.deleteAll(linkedPayments);
                     }
                 }
@@ -946,7 +1034,10 @@ public class PropertyService {
 
             Double earliestReading = null;
             Double latestReading = null;
+            String latestReadingDate = null;
             Double totalUnits = 0.0;
+            Double lastClosingDue = 0.0;
+            Double lastClosingAdvance = 0.0;
 
             int idx = 1;
             for (int i = 0; i < records.size(); i++) {
@@ -958,10 +1049,10 @@ public class PropertyService {
                 Double prevR = h.get("prevReading") != null && !h.get("prevReading").toString().trim().isEmpty() ? Double.valueOf(h.get("prevReading").toString().trim()) : null;
                 Double currR = h.get("currReading") != null && !h.get("currReading").toString().trim().isEmpty() ? Double.valueOf(h.get("currReading").toString().trim()) : null;
 
-                if (prevR != null && (earliestReading == null || prevR < earliestReading)) {
+                if (prevR != null && earliestReading == null) {
                     earliestReading = prevR;
                 }
-                if (currR != null && currR > 0) {
+                if (currR != null && currR >= 0) {
                     latestReading = currR;
                 }
 
@@ -981,29 +1072,64 @@ public class PropertyService {
                 Double amtPayable = h.get("amountPayable") != null ? Double.valueOf(h.get("amountPayable").toString()) : tBill;
                 Double amtReceived = h.get("amountReceived") != null && !h.get("amountReceived").toString().trim().isEmpty() ? Double.valueOf(h.get("amountReceived").toString().trim()) : null;
                 String pDate = h.get("paymentDate") != null && !h.get("paymentDate").toString().trim().isEmpty() ? String.valueOf(h.get("paymentDate")).trim() : null;
-
-                // Skip unbilled trailing diary notes with no payment, no date, and no meter reading ONLY for trailing note
-                if (isTrailing && amtReceived == null && (pDate == null || pDate.isEmpty()) && currR == null) {
-                    continue;
+                String pCoveredBy = h.get("paymentCoveredBy") != null && !h.get("paymentCoveredBy").toString().trim().isEmpty()
+                        ? String.valueOf(h.get("paymentCoveredBy")).trim()
+                        : null;
+                if (pDate != null && !pDate.isEmpty() && !"Historical Record".equalsIgnoreCase(pDate)) {
+                    latestReadingDate = pDate;
                 }
+
                 Double cAdvance = h.get("closingAdvance") != null ? Double.valueOf(h.get("closingAdvance").toString()) : 0.0;
                 Double cDue = h.get("closingDue") != null ? Double.valueOf(h.get("closingDue").toString()) : 0.0;
                 Double bal = h.get("balance") != null ? Double.valueOf(h.get("balance").toString()) : 0.0;
 
-                String invNum = "HIST-" + room.getRoomNumber() + "-" + idx + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+                // Only skip completely empty trailing placeholder notes (never drop explicit SETTLED/DUE or billed records)
+                boolean hasExplicitStatus = "SETTLED".equalsIgnoreCase(status) || "PAID".equalsIgnoreCase(status) || "DUE".equalsIgnoreCase(status) || "ADVANCE".equalsIgnoreCase(status);
+                if (isTrailing && !hasExplicitStatus && amtReceived == null && pCoveredBy == null && (pDate == null || pDate.isEmpty()) && currR == null && cDue <= 0.0 && cAdvance <= 0.0) {
+                    continue;
+                }
+                lastClosingDue = cDue;
+                lastClosingAdvance = cAdvance;
+
+                Long origBillId = null;
+                if (h.get("id") != null && !h.get("id").toString().trim().isEmpty()) {
+                    try { origBillId = Long.parseLong(h.get("id").toString().trim()); } catch (NumberFormatException ignoredId) {}
+                }
+                String passedInv = h.get("invoiceNumber") != null ? String.valueOf(h.get("invoiceNumber")).trim() : null;
+                String matchedInv = (origBillId != null && existingInvById.containsKey(origBillId)) ? existingInvById.get(origBillId) : passedInv;
+                boolean isDiary = Boolean.TRUE.equals(h.get("isDiaryRecord")) || matchedInv == null || matchedInv.isEmpty() || matchedInv.startsWith("HIST-");
+
+                String invNum = (!isDiary && matchedInv != null && !matchedInv.isEmpty())
+                        ? matchedInv
+                        : ("HIST-" + room.getRoomNumber() + "-" + idx + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+
+                String existingDueDt = origBillId != null ? existingDueDateByBillId.get(origBillId)
+                        : (matchedInv != null ? existingDueDateByInv.get(matchedInv) : null);
+                boolean hasRealExistingDue = existingDueDt != null && !existingDueDt.trim().isEmpty()
+                        && !"Historical Record".equalsIgnoreCase(existingDueDt.trim())
+                        && !"Historical Import".equalsIgnoreCase(existingDueDt.trim());
+                String resolvedDueDate = (!isDiary && hasRealExistingDue)
+                        ? existingDueDt
+                        : (pDate != null ? pDate : (hasRealExistingDue ? existingDueDt : "Historical Record"));
+                String resolvedStatus = isDiary
+                        ? (status != null ? status : "SETTLED")
+                        : (cDue > 0 ? "DUE" : (amtReceived != null && amtReceived > 0 ? "PAID" : (status != null ? status : "DUE")));
+
+                Double pastArrearsVal = amtPayable - tBill;
+
                 Bill histBill = new Bill(
                         invNum,
                         monthName,
                         monthShort.toUpperCase(),
-                        status,
-                        pDate != null ? pDate : "Historical Record",
+                        resolvedStatus,
+                        resolvedDueDate,
                         bRent,
                         prevR,
                         currR,
                         uConsumed,
                         eRate,
                         eAmount,
-                        0.0,
+                        pastArrearsVal,
                         tBill,
                         LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy")),
                         tenant,
@@ -1012,6 +1138,7 @@ public class PropertyService {
                 histBill.setAmountPayable(amtPayable);
                 histBill.setAmountReceived(amtReceived);
                 histBill.setPaymentDate(pDate);
+                histBill.setPaymentCoveredBy(pCoveredBy);
                 histBill.setClosingAdvance(cAdvance);
                 histBill.setClosingDue(cDue);
                 histBill.setBalance(bal);
@@ -1019,16 +1146,25 @@ public class PropertyService {
 
                 if (amtReceived != null && amtReceived > 0) {
                     try {
+                        String prevReceipt = origBillId != null ? existingReceiptByBillId.get(origBillId) : (matchedInv != null ? existingReceiptByInv.get(matchedInv) : null);
+                        String prevMethod = origBillId != null ? existingPayMethodByBillId.get(origBillId) : (matchedInv != null ? existingPayMethodByInv.get(matchedInv) : null);
+                        String prevTxRef = origBillId != null ? existingTxRefByBillId.get(origBillId) : (matchedInv != null ? existingTxRefByInv.get(matchedInv) : null);
+
                         Payment histPayment = new Payment();
-                        histPayment.setReceiptNumber("REC-HIST-" + room.getRoomNumber() + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase());
-                        histPayment.setStatus(status != null ? status : "TRANSACTION SETTLED");
+                        if (!isDiary && prevReceipt != null && !prevReceipt.isEmpty()) {
+                            histPayment.setReceiptNumber(prevReceipt);
+                        } else {
+                            histPayment.setReceiptNumber((isDiary ? "REC-HIST-" + room.getRoomNumber() + "-" : "#REC-") + UUID.randomUUID().toString().substring(0, 6).toUpperCase());
+                        }
+                        histPayment.setStatus(cDue > 0 ? "PARTIAL" : "PAID");
                         histPayment.setAmountReceived(amtReceived);
                         histPayment.setCurrency("INR");
-                        histPayment.setPaymentMethod("Cash");
-                        histPayment.setTransactionRef("Historical Record");
+                        histPayment.setPaymentMethod(prevMethod != null && !prevMethod.isEmpty() ? prevMethod : (isDiary ? "Cash" : "Cash Payment"));
+                        histPayment.setTransactionRef(prevTxRef != null && !prevTxRef.isEmpty() ? prevTxRef : (isDiary ? "Historical Record" : invNum));
                         histPayment.setPaymentDate(pDate != null ? pDate : "Historical Record");
-                        histPayment.setSettledPercentage("100%");
-                        histPayment.setRemainingBalance(0.0);
+                        double pct = (amtPayable != null && amtPayable > 0) ? Math.min(100.0, (amtReceived / amtPayable) * 100.0) : 100.0;
+                        histPayment.setSettledPercentage(Math.round(pct) + "%");
+                        histPayment.setRemainingBalance(cDue);
                         histPayment.setTenant(tenant);
                         histPayment.setBill(savedBill);
                         paymentRepository.save(histPayment);
@@ -1055,6 +1191,9 @@ public class PropertyService {
             if (latestReading != null) {
                 subMeter.setCurrentReading(latestReading);
             }
+            if (latestReadingDate != null) {
+                subMeter.setCurrentReadingDate(latestReadingDate);
+            }
             if (earliestReading != null && latestReading != null) {
                 subMeter.setUnitsConsumed(Math.max(0.0, latestReading - earliestReading));
             } else {
@@ -1064,6 +1203,13 @@ public class PropertyService {
             subMeterRepository.save(subMeter);
             room.setSubMeter(subMeter);
             roomRepository.save(room);
+
+            // Sync tenant's live balance across Tenants, Profile, Bills & Overview
+            if (tenant != null) {
+                double syncedCurrentBal = lastClosingDue > 0 ? lastClosingDue : (lastClosingAdvance > 0 ? -lastClosingAdvance : 0.0);
+                tenant.setCurrentBalance(syncedCurrentBal);
+                tenantRepository.save(tenant);
+            }
         }
 
         return getRoomDetail(roomIdentifier);
@@ -1075,19 +1221,22 @@ public class PropertyService {
     @Transactional
     public Map<String, Object> deleteRoom(String roomIdOrCode) {
         User owner = getCurrentAuthenticatedUser();
-        Property property = propertyRepository.findFirstByUserOrderByIdDesc(owner)
+        Property property = PropertySelection.findForOwner(propertyRepository, owner)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No property found for owner"));
 
-        Room room = null;
-        try {
-            Long rId = Long.parseLong(roomIdOrCode);
-            room = roomRepository.findById(rId).orElse(null);
-        } catch (NumberFormatException ignored) {
+        Room room = roomRepository.findByPropertyAndRoomNumber(property, roomIdOrCode).orElse(null);
+        if (room == null) {
+            room = roomRepository.findByRoomCode(roomIdOrCode).orElse(null);
         }
         if (room == null) {
-            room = roomRepository.findByRoomCode(roomIdOrCode)
-                    .or(() -> roomRepository.findByPropertyAndRoomNumber(property, roomIdOrCode))
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Room not found: " + roomIdOrCode));
+            try {
+                Long rId = Long.parseLong(roomIdOrCode);
+                room = roomRepository.findById(rId).orElse(null);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (room == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Room not found: " + roomIdOrCode);
         }
 
         // Verify property ownership
@@ -1149,120 +1298,4 @@ public class PropertyService {
         return res;
     }
 
-    private void ensureHistoricalRecordsForRoom(Room room, Tenant tenant) {
-        if (room == null) return;
-        String rNum = room.getRoomNumber();
-        if (!"106".equals(rNum) && !"105".equals(rNum)) return;
-
-        List<Bill> existing = billRepository.findByRoomId(room.getId());
-        long histCount = existing != null ? existing.stream().filter(b -> b.getInvoiceNumber() != null && b.getInvoiceNumber().startsWith("HIST-")).count() : 0;
-
-        if (histCount >= 9) {
-            // All 9 historical months already present
-            return;
-        }
-
-        // Clean out incomplete / partial historical records before seeding the full 9 months
-        if (existing != null) {
-            for (Bill b : existing) {
-                if (b.getInvoiceNumber() != null && b.getInvoiceNumber().startsWith("HIST-")) {
-                    try {
-                        billRepository.delete(b);
-                    } catch (Exception ignored) {}
-                }
-            }
-        }
-
-        Tenant targetTenant = tenant != null ? tenant : room.getTenant();
-
-        if ("106".equals(rNum)) {
-            // Room 106: 9 Completed Months from Diary (Rohit Sharma / Shubham Sharma)
-            // 1. Feb-Mar 2025 (Covered in 11/04/2025 payment)
-            createHistoricalBill(room, targetTenant, "HIST-106-1", "February-March 2025", "FEB", "SETTLED", "15 Mar 2025", 1600.0, 2954.0, 2954.0, 0.0, 9.0, 0.0, 1600.0, null, "11/04/2025", 0.0, 0.0, 0.0);
-            // 2. Mar-Apr 2025 (Paid 3371 on 11/04/2025, covers M1 + M2)
-            createHistoricalBill(room, targetTenant, "HIST-106-2", "March-April 2025", "MAR", "SETTLED", "15 Apr 2025", 1600.0, 2954.0, 2973.0, 19.0, 9.0, 171.0, 1771.0, 3371.0, "11/04/2025", 0.0, 0.0, 0.0);
-            // 3. Apr-May 2025 (Covered in 02/08/2026 payment)
-            createHistoricalBill(room, targetTenant, "HIST-106-3", "April-May 2025", "APR", "SETTLED", "15 May 2025", 1600.0, 2973.0, 2973.0, 0.0, 9.0, 0.0, 1600.0, null, "02/08/2026", 0.0, 0.0, 0.0);
-            // 4. May-Jun 2025 (Covered in 02/08/2026 payment)
-            createHistoricalBill(room, targetTenant, "HIST-106-4", "May-June 2025", "MAY", "SETTLED", "15 Jun 2025", 1600.0, 2973.0, 2973.0, 0.0, 9.0, 0.0, 1600.0, null, "02/08/2026", 0.0, 0.0, 0.0);
-            // 5. Jun-Jul 2025 (Paid 4800 on 02/08/2026, covers M3 + M4 + M5)
-            createHistoricalBill(room, targetTenant, "HIST-106-5", "June-July 2025", "JUN", "SETTLED", "15 Jul 2025", 1600.0, 2973.0, 2973.0, 0.0, 9.0, 0.0, 1600.0, 4800.0, "02/08/2026", 0.0, 0.0, 0.0);
-            // 6. Jul-Aug 2025 (Paid 1600 on 25/09/2026)
-            createHistoricalBill(room, targetTenant, "HIST-106-6", "July-August 2025", "JUL", "SETTLED", "15 Aug 2025", 1600.0, 2973.0, 2973.0, 0.0, 9.0, 0.0, 1600.0, 1600.0, "25/09/2026", 0.0, 0.0, 0.0);
-            // 7. Aug-Sep 2025 (Covered in 09/11/2026 payment)
-            createHistoricalBill(room, targetTenant, "HIST-106-7", "August-September 2025", "AUG", "SETTLED", "15 Sep 2025", 1600.0, 2973.0, 2973.0, 0.0, 9.0, 0.0, 1600.0, null, "09/11/2026", 0.0, 0.0, 0.0);
-            // 8. Sep-Oct 2025 (Covered in 09/11/2026 payment)
-            createHistoricalBill(room, targetTenant, "HIST-106-8", "September-October 2025", "SEP", "SETTLED", "15 Oct 2025", 1600.0, 2973.0, 2973.0, 0.0, 9.0, 0.0, 1600.0, null, "09/11/2026", 0.0, 0.0, 0.0);
-            // 9. Oct-Nov 2025 (Paid 5322 on 09/11/2026, covers M7 + M8 + M9)
-            createHistoricalBill(room, targetTenant, "HIST-106-9", "October-November 2025", "OCT", "SETTLED", "15 Nov 2025", 1600.0, 2973.0, 3031.0, 58.0, 9.0, 522.0, 2122.0, 5322.0, "09/11/2026", 0.0, 0.0, 0.0);
-
-            if (room.getSubMeter() != null) {
-                room.getSubMeter().setPreviousReading(2954.0);
-                room.getSubMeter().setCurrentReading(3031.0);
-                room.getSubMeter().setUnitsConsumed(77.0);
-                try {
-                    subMeterRepository.save(room.getSubMeter());
-                } catch (Exception ignored) {}
-            }
-        } else if ("105".equals(rNum)) {
-            // Room 105: 9 Completed Months from Diary (Papu Yadav)
-            // 1. Jan-Feb 2026
-            createHistoricalBill(room, targetTenant, "HIST-105-1", "January-February 2026", "JAN", "SETTLED", "25 Feb 2026", 1700.0, 2578.0, 2610.0, 32.0, 9.0, 288.0, 1988.0, 1988.0, "06/03/2026", 0.0, 0.0, 0.0);
-            // 2. Feb-Mar 2026
-            createHistoricalBill(room, targetTenant, "HIST-105-2", "February-March 2026", "FEB", "SETTLED", "25 Mar 2026", 1700.0, 2610.0, 2610.0, 0.0, 9.0, 0.0, 1700.0, 1700.0, "04/04/2026", 0.0, 0.0, 0.0);
-            // 3. Mar-Apr 2026
-            createHistoricalBill(room, targetTenant, "HIST-105-3", "March-April 2026", "MAR", "SETTLED", "25 Apr 2026", 1700.0, 2610.0, 2642.0, 32.0, 9.0, 288.0, 1988.0, 1988.0, "08/05/2026", 0.0, 0.0, 0.0);
-            // 4. Apr-May 2026 (Covered in 26/06/2026 payment)
-            createHistoricalBill(room, targetTenant, "HIST-105-4", "April-May 2026", "APR", "SETTLED", "25 May 2026", 1700.0, 2642.0, 2642.0, 0.0, 9.0, 0.0, 1700.0, null, "26/06/2026", 0.0, 0.0, 0.0);
-            // 5. May-Jun 2026 (Paid 3571 on 26/06/2026, covers M4 + M5)
-            createHistoricalBill(room, targetTenant, "HIST-105-5", "May-June 2026", "MAY", "SETTLED", "25 Jun 2026", 1700.0, 2642.0, 2661.0, 19.0, 9.0, 171.0, 1871.0, 3571.0, "26/06/2026", 0.0, 0.0, 0.0);
-            // 6. Jun-Jul 2026
-            createHistoricalBill(room, targetTenant, "HIST-105-6", "June-July 2026", "JUN", "SETTLED", "25 Jul 2026", 1700.0, 2661.0, 2661.0, 0.0, 9.0, 0.0, 1700.0, 1700.0, "07/08/2026", 0.0, 0.0, 0.0);
-            // 7. Jul-Aug 2026
-            createHistoricalBill(room, targetTenant, "HIST-105-7", "July-August 2026", "JUL", "SETTLED", "25 Aug 2026", 1700.0, 2661.0, 2687.0, 26.0, 9.0, 234.0, 1934.0, 1934.0, "06/09/2026", 0.0, 0.0, 0.0);
-            // 8. Aug-Sep 2026
-            createHistoricalBill(room, targetTenant, "HIST-105-8", "August-September 2026", "AUG", "SETTLED", "25 Sep 2026", 1700.0, 2687.0, 2687.0, 0.0, 9.0, 0.0, 1700.0, 1700.0, "05/10/2026", 0.0, 0.0, 0.0);
-            // 9. Sep-Oct 2026 (Net 4 Due remaining)
-            createHistoricalBill(room, targetTenant, "HIST-105-9", "September-October 2026", "SEP", "DUE", "25 Oct 2026", 1700.0, 2687.0, 2707.0, 20.0, 9.0, 180.0, 1880.0, 1880.0, "08/11/2026", 4.0, 0.0, -4.0);
-
-            if (room.getSubMeter() != null) {
-                room.getSubMeter().setPreviousReading(2578.0);
-                room.getSubMeter().setCurrentReading(2707.0);
-                room.getSubMeter().setUnitsConsumed(129.0);
-                try {
-                    subMeterRepository.save(room.getSubMeter());
-                } catch (Exception ignored) {}
-            }
-        }
-    }
-
-    private void createHistoricalBill(Room room, Tenant tenant, String invNum, String period, String month, String status, String dueDate,
-                                      Double rent, Double prevR, Double currR, Double units, Double rate, Double elec, Double total,
-                                      Double recv, String payDate, Double closingDue, Double closingAdv, Double bal) {
-        Bill b = new Bill(
-                invNum,
-                period,
-                month,
-                status,
-                dueDate,
-                rent,
-                prevR,
-                currR,
-                units,
-                rate,
-                elec,
-                0.0,
-                total,
-                "Imported via Diary",
-                tenant,
-                room
-        );
-        b.setAmountPayable(total);
-        b.setAmountReceived(recv);
-        b.setPaymentDate(payDate);
-        b.setClosingDue(closingDue);
-        b.setClosingAdvance(closingAdv);
-        b.setBalance(bal);
-        billRepository.save(b);
-    }
 }
